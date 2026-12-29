@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Broker;
 use App\Models\Service;
+use App\Support\DemoDataset;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -14,11 +15,11 @@ use Inertia\Response;
 
 class CatalogController extends Controller
 {
-    public function index(): Response
+    public function index(DemoDataset $dataset): Response
     {
         Gate::authorize('admin');
 
-        return Inertia::render('Setup');
+        return Inertia::render('Setup', ['canResetDemo' => $dataset->supportsSamples()]);
     }
 
     public function store(Request $request, string $directory): RedirectResponse

@@ -13,6 +13,7 @@ class DemoResetController extends Controller
     public function store(Request $request, DemoDataset $dataset): RedirectResponse
     {
         Gate::authorize('admin');
+        abort_unless($dataset->supportsSamples(), 403);
         $request->validate(['confirmation' => ['required', 'string', 'in:RESET']]);
         $dataset->reset();
         Inertia::clearHistory();

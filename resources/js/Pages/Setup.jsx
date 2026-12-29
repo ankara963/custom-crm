@@ -106,7 +106,7 @@ function Reset({ onClose }) {
     );
 }
 
-export default function Setup() {
+export default function Setup({ canResetDemo }) {
     const { brokers, services } = usePage().props;
     const [edit, setEdit] = useState();
     const [reset, setReset] = useState(false);
@@ -170,21 +170,23 @@ export default function Setup() {
                     Open Outlook
                 </Link>
             </section>
-            <section className="panel mt-6 flex flex-wrap items-center justify-between gap-4 p-5">
-                <div>
-                    <h2 className="text-base font-semibold">Demo data</h2>
-                    <p className="mt-1 text-muted">
-                        Restore the original samples and clear both employees’ changes. Resetting cannot undo
-                        mailbox or calendar actions.
-                    </p>
-                </div>
-                <button className="btn text-red-700" onClick={() => setReset(true)}>
-                    <RotateCcw size={15} />
-                    Reset demo data
-                </button>
-            </section>
+            {canResetDemo && (
+                <section className="panel mt-6 flex flex-wrap items-center justify-between gap-4 p-5">
+                    <div>
+                        <h2 className="text-base font-semibold">Demo data</h2>
+                        <p className="mt-1 text-muted">
+                            Restore the original samples and clear both employees’ changes. Resetting cannot
+                            undo mailbox or calendar actions.
+                        </p>
+                    </div>
+                    <button className="btn text-red-700" onClick={() => setReset(true)}>
+                        <RotateCcw size={15} />
+                        Reset demo data
+                    </button>
+                </section>
+            )}
             {edit && <EditEntry {...edit} onClose={() => setEdit(null)} />}
-            {reset && <Reset onClose={() => setReset(false)} />}
+            {canResetDemo && reset && <Reset onClose={() => setReset(false)} />}
         </>
     );
 }

@@ -11,6 +11,26 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (DB::getDriverName() === 'mysql') {
+            // MySQL commits DDL before it checks the deployment user's trigger privileges.
+            if (! Schema::hasForeignKey('allocations', ['invoice_id', 'due_id'])) {
+                $this->createBillingTables();
+            }
+            $this->installMySqlConstraints();
+            DB::table('invoice_counters')->insertOrIgnore(['is_demo' => true, 'last_number' => 0]);
+
+            return;
+        }
+
+        $this->createBillingTables();
+        $this->installSqliteConstraints();
+        if (DB::table('demo_states')->where('target', DemoDataset::TARGET)->exists()) {
+            BillingFixtures::import();
+        }
+    }
+
+    private function createBillingTables(): void
+    {
         Schema::table('deals', function (Blueprint $table): void {
             $table->foreignId('accepted_quote_id')->nullable()->constrained('quotes')->restrictOnDelete();
             $table->dateTime('closed_at')->nullable();
@@ -88,7 +108,37 @@ return new class extends Migration
             $table->foreign(['invoice_id', 'due_id'])->references(['invoice_id', 'id'])->on('invoice_dues')->restrictOnDelete();
             $this->demoColumns($table);
         });
+    }
 
+    private function installMySqlConstraints(): void
+    {
+        $triggers = DB::table('information_schema.TRIGGERS')
+            ->where('TRIGGER_SCHEMA', DB::getDatabaseName())->pluck('TRIGGER_NAME');
+        foreach (['invoices', 'invoice_dues', 'receipts', 'allocations', 'signatures'] as $table) {
+            if ($table !== 'signatures' && ! $triggers->contains($table.'_positive')) {
+                $value = $table === 'invoices' ? 'total_cents' : 'amount_cents';
+                DB::statement("CREATE TRIGGER {$table}_positive BEFORE INSERT ON {$table} FOR EACH ROW
+                    BEGIN IF NEW.{$value} < 1 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Expected positive integer cents'; END IF; END");
+            }
+            if (! $triggers->contains($table.'_immutable')) {
+                DB::statement("CREATE TRIGGER {$table}_immutable BEFORE UPDATE ON {$table} FOR EACH ROW
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Billing evidence is immutable'");
+            }
+        }
+
+        // A NULL key part allows multiple entries outside the protected set.
+        if (! Schema::hasIndex('lead_events', 'one_sale_stage')) {
+            DB::statement("CREATE UNIQUE INDEX one_sale_stage ON lead_events
+                (lead_id, type, (CASE WHEN type IN ('closed', 'completed') AND is_demo = 1 THEN 1 END))");
+        }
+        if (! Schema::hasIndex('lead_events', 'one_payment_event')) {
+            DB::statement("CREATE UNIQUE INDEX one_payment_event ON lead_events
+                (type, source_type, source_id, (CASE WHEN type IN ('receipt', 'signature') AND is_demo = 1 THEN 1 END))");
+        }
+    }
+
+    private function installSqliteConstraints(): void
+    {
         // SQLite stores arbitrary values in INTEGER columns unless explicitly checked.
         foreach (['invoices', 'invoice_dues', 'receipts', 'allocations'] as $table) {
             $value = $table === 'invoices' ? 'total_cents' : 'amount_cents';
@@ -104,9 +154,6 @@ return new class extends Migration
             WHERE type IN ('closed', 'completed') AND is_demo = 1");
         DB::statement("CREATE UNIQUE INDEX one_payment_event ON lead_events(type, source_type, source_id)
             WHERE type IN ('receipt', 'signature') AND is_demo = 1");
-        if (DB::table('demo_states')->where('target', DemoDataset::TARGET)->exists()) {
-            BillingFixtures::import();
-        }
     }
 
     private function demoColumns(Blueprint $table): void
@@ -117,8 +164,10 @@ return new class extends Migration
 
     public function down(): void
     {
-        DB::statement('DROP INDEX one_payment_event');
-        DB::statement('DROP INDEX one_sale_stage');
+        Schema::table('lead_events', function (Blueprint $table): void {
+            $table->dropUnique('one_payment_event');
+            $table->dropUnique('one_sale_stage');
+        });
         DB::table('lead_events')->where('is_demo', true)->where('action_id', 'like', 'demo-billing-%')
             ->whereIn('type', ['receipt', 'signature'])->delete();
         DB::table('lead_events')->where('is_demo', true)->where('action_id', 'like', 'demo-billing-%')

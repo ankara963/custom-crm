@@ -10,7 +10,7 @@ class DemoPassword extends Command
 {
     protected $signature = 'demo:password {account : alex or sam} {--stdin : Read one line from a private pipe}';
 
-    protected $description = 'Set a local sign-in password for a seeded Leviosa demo user';
+    protected $description = 'Set the sign-in password for a seeded Leviosa staff account';
 
     public function handle(DemoDataset $dataset): int
     {
@@ -31,7 +31,8 @@ class DemoPassword extends Command
             }
             $password = rtrim((string) fgets(STDIN), "\r\n");
         } else {
-            $password = $this->secret('New local demo password (10 to 72 bytes)', false);
+            $prompt = $dataset->supportsSamples() ? 'New local demo password' : 'New password';
+            $password = $this->secret($prompt.' (10 to 72 bytes)', false);
             if (! is_string($password) || $this->secret('Repeat password', false) !== $password) {
                 $this->error('Passwords must match.');
 
@@ -46,7 +47,7 @@ class DemoPassword extends Command
         }
 
         $user->update(['password' => $password]);
-        $this->info('Local password set for '.$user->email.'.');
+        $this->info('Password set for '.$user->email.'.');
 
         return self::SUCCESS;
     }

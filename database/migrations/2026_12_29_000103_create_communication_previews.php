@@ -25,7 +25,10 @@ return new class extends Migration
             $table->boolean('is_demo')->default(false);
             $table->timestamps();
         });
-        DB::statement("CREATE UNIQUE INDEX demo_calls_active_actor ON demo_calls (actor_id) WHERE state IN ('started', 'ended')");
+        $mysql = DB::getDriverName() === 'mysql';
+        DB::statement($mysql
+            ? "CREATE UNIQUE INDEX demo_calls_active_actor ON demo_calls (actor_id, (CASE WHEN state IN ('started', 'ended') THEN 1 END))"
+            : "CREATE UNIQUE INDEX demo_calls_active_actor ON demo_calls (actor_id) WHERE state IN ('started', 'ended')");
 
         Schema::create('email_drafts', function (Blueprint $table): void {
             $table->id();
@@ -41,7 +44,9 @@ return new class extends Migration
             $table->boolean('is_demo')->default(false);
             $table->timestamps();
         });
-        DB::statement('CREATE UNIQUE INDEX email_drafts_open ON email_drafts (author_id, lead_id) WHERE sent_interaction_id IS NULL');
+        DB::statement($mysql
+            ? 'CREATE UNIQUE INDEX email_drafts_open ON email_drafts (author_id, lead_id, (CASE WHEN sent_interaction_id IS NULL THEN 1 END))'
+            : 'CREATE UNIQUE INDEX email_drafts_open ON email_drafts (author_id, lead_id) WHERE sent_interaction_id IS NULL');
 
         // Phase 2 wrote a manual origin by default. Only a matching activity event confirms it.
         DB::table('interactions')->where('is_demo', true)->whereIn('kind', ['call', 'email'])

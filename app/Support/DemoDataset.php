@@ -39,12 +39,21 @@ final class DemoDataset
         'business-credit' => 'Card stacking and business lines of credit',
     ];
 
+    public function supportsSamples(): bool
+    {
+        return DB::getDriverName() === 'sqlite' && app()->environment('local', 'testing');
+    }
+
     public function assertStorage(): void
     {
         $connection = DB::connection();
+        if ($connection->getDriverName() === 'mysql') {
+            return;
+        }
+
         $database = $connection->getDatabaseName();
         if ($connection->getDriverName() !== 'sqlite') {
-            throw new RuntimeException('Demo storage requires SQLite.');
+            throw new RuntimeException('The CRM requires MySQL or a dedicated local SQLite database.');
         }
         if ($database !== ':memory:') {
             $database = $connection->selectOne('PRAGMA database_list')->file;
@@ -78,13 +87,19 @@ final class DemoDataset
                     'password' => Str::random(48),
                 ]);
             }
-            $this->fixtures();
+            if ($this->supportsSamples()) {
+                $this->fixtures();
+            }
         });
     }
 
     public function reset(): void
     {
         $this->assertStorage();
+        if (! $this->supportsSamples()) {
+            throw new RuntimeException('Sample resets are restricted to the local SQLite demo.');
+        }
+
         DB::transaction(function (): void {
             $state = DemoState::query()->where('target', self::TARGET)->lockForUpdate()->first();
             if (! $state) {

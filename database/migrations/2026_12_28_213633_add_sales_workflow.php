@@ -11,6 +11,57 @@ return new class extends Migration
 {
     public function up(): void
     {
+        $mysql = DB::getDriverName() === 'mysql';
+        if ($mysql && Schema::hasTable('deals')) {
+            // MySQL committed everything through the first four deal foreign keys before error 1824.
+            if (! Schema::hasColumns('deals', ['current_quote_id', 'converted_by', 'lead_id'])
+                || ! Schema::hasForeignKey('deals', ['converted_by'])
+                || ! Schema::hasColumns('contacts', ['company', 'owner_id', 'version'])
+                || ! Schema::hasColumns('lead_events', ['action_id', 'source_type', 'source_id'])
+                || ! Schema::hasTable('action_receipts') || ! Schema::hasTable('tasks') || ! Schema::hasTable('interactions')) {
+                throw new RuntimeException('Unexpected partial sales schema. Check the existing CRM tables before retrying.');
+            }
+            if (! Schema::hasIndex('deals', ['lead_id'], 'unique')) {
+                Schema::table('deals', function (Blueprint $table): void {
+                    $table->unique('lead_id');
+                });
+            }
+        } else {
+            $this->createSalesTables($mysql);
+        }
+
+        if (! $mysql || ! Schema::hasTable('quotes')) {
+            $this->createQuotes();
+        }
+        if ($mysql && ! Schema::hasForeignKey('deals', ['current_quote_id'])) {
+            Schema::table('deals', function (Blueprint $table): void {
+                $table->foreign('current_quote_id')->references('id')->on('quotes')->restrictOnDelete();
+            });
+        }
+        if ($mysql) {
+            if (! Schema::hasIndex('quotes', 'quotes_one_draft')) {
+                DB::statement("CREATE UNIQUE INDEX quotes_one_draft ON quotes (deal_id, (CASE WHEN status = 'draft' THEN 1 END))");
+            }
+        } else {
+            DB::statement("CREATE UNIQUE INDEX quotes_one_draft ON quotes (deal_id) WHERE status = 'draft'");
+        }
+        Schema::create('quote_rows', function (Blueprint $table): void {
+            $table->id();
+            $table->foreignId('quote_id')->constrained()->restrictOnDelete();
+            $table->unsignedInteger('position');
+            $table->enum('kind', ['full', 'deposit', 'installment']);
+            $table->unsignedBigInteger('amount_cents');
+            $table->date('due_date');
+            $table->unique(['quote_id', 'position']);
+            $this->demoColumns($table);
+        });
+        if (! $mysql && DB::table('demo_states')->where('target', 'leviosa-demo')->exists()) {
+            SalesFixtures::import();
+        }
+    }
+
+    private function createSalesTables(bool $mysql): void
+    {
         Schema::table('contacts', function (Blueprint $table): void {
             $table->foreignId('owner_id')->nullable()->constrained('users')->restrictOnDelete();
             $table->string('company')->nullable();
@@ -65,7 +116,7 @@ return new class extends Migration
             $table->index(['lead_id', 'occurred_at', 'id']);
             $this->demoColumns($table);
         });
-        Schema::create('deals', function (Blueprint $table): void {
+        Schema::create('deals', function (Blueprint $table) use ($mysql): void {
             $table->id();
             $table->foreignId('lead_id')->unique()->constrained()->restrictOnDelete();
             $table->foreignId('contact_id')->constrained()->restrictOnDelete();
@@ -73,10 +124,17 @@ return new class extends Migration
             $table->foreignId('service_id')->constrained()->restrictOnDelete();
             $table->foreignId('converted_by')->constrained('users')->restrictOnDelete();
             $table->dateTime('converted_at');
-            $table->foreignId('current_quote_id')->nullable()->constrained('quotes')->restrictOnDelete();
+            $currentQuote = $table->foreignId('current_quote_id')->nullable();
+            if (! $mysql) {
+                $currentQuote->constrained('quotes')->restrictOnDelete();
+            }
             $table->unsignedInteger('version')->default(1);
             $this->demoColumns($table);
         });
+    }
+
+    private function createQuotes(): void
+    {
         Schema::create('quotes', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('deal_id')->constrained()->restrictOnDelete();
@@ -93,20 +151,6 @@ return new class extends Migration
             $table->unique(['deal_id', 'version']);
             $this->demoColumns($table);
         });
-        DB::statement("CREATE UNIQUE INDEX quotes_one_draft ON quotes (deal_id) WHERE status = 'draft'");
-        Schema::create('quote_rows', function (Blueprint $table): void {
-            $table->id();
-            $table->foreignId('quote_id')->constrained()->restrictOnDelete();
-            $table->unsignedInteger('position');
-            $table->enum('kind', ['full', 'deposit', 'installment']);
-            $table->unsignedBigInteger('amount_cents');
-            $table->date('due_date');
-            $table->unique(['quote_id', 'position']);
-            $this->demoColumns($table);
-        });
-        if (DB::table('demo_states')->where('target', 'leviosa-demo')->exists()) {
-            SalesFixtures::import();
-        }
     }
 
     private function demoColumns(Blueprint $table): void
@@ -131,7 +175,13 @@ return new class extends Migration
                 'next_action_date' => $prior ? CarbonImmutable::parse($prior->due_at, 'UTC')->setTimezone(config('leviosa.timezone'))->toDateString() : null,
             ]);
         }
-        DB::table('deals')->update(['current_quote_id' => null]);
+        if (DB::getDriverName() === 'mysql') {
+            Schema::table('deals', function (Blueprint $table): void {
+                $table->dropForeign(['current_quote_id']);
+            });
+        } else {
+            DB::table('deals')->update(['current_quote_id' => null]);
+        }
         DB::table('tasks')->update(['previous_task_id' => null]);
         foreach (['quote_rows', 'quotes', 'deals', 'interactions', 'tasks', 'action_receipts'] as $name) {
             Schema::dropIfExists($name);
