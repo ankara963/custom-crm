@@ -1,0 +1,259 @@
+import { expect } from '@playwright/test';
+import { test, shot } from './fixtures';
+
+const recipient = (address, name) => ({ emailAddress: { address, name } });
+
+async function openMailbox(page, session) {
+    const writes = [];
+    const inbox = [
+        {
+            id: 'mail+1/=',
+            parentFolderId: 'inbox',
+            from: recipient('nora@example.test', 'Nora Diaz'),
+            replyTo: [recipient('office@example.test')],
+            toRecipients: [recipient('team@example.test')],
+            subject: 'Thursday appointment',
+            receivedDateTime: '2027-01-15T16:45:00Z',
+            isRead: false,
+            bodyPreview: 'Can we move our call to Thursday afternoon?',
+            body: {
+                content:
+                    'Hi Alex,\n\nCan we move our call to Thursday afternoon? I’m available after 2 pm.\n\nThanks,\nNora',
+            },
+        },
+        {
+            id: 'mail2',
+            parentFolderId: 'inbox',
+            from: recipient('lee@example.test', 'Lee Wilson'),
+            subject: 'Updated paperwork',
+            receivedDateTime: '2027-01-14T18:00:00Z',
+            isRead: true,
+            bodyPreview: 'I have the new forms ready for review.',
+        },
+    ];
+    const older = {
+        id: 'older',
+        parentFolderId: 'inbox',
+        subject: 'February schedule',
+        body: { content: '<strong>Team meeting</strong>' },
+    };
+    const folders = [
+        { id: 'inbox', displayName: 'Inbox', unreadItemCount: 1 },
+        { id: 'archive', displayName: 'Archive' },
+    ];
+    let draft;
+    let attachment;
+    await page.route('**/outlook/api/**', (route) => {
+        const request = route.request();
+        const { pathname, searchParams } = new URL(request.url());
+        const operation = pathname.split('/').at(-1);
+        const ok = (data, cursor = null, status = 200) => route.fulfill({ json: { data, cursor, status } });
+        if (request.method() === 'GET') {
+            const id = searchParams.get('message_id');
+            if (operation === 'check') return ok({ configured: true, connected: true });
+            if (operation === 'folders') return ok({ value: folders });
+            if (operation === 'messages') {
+                const folder = searchParams.get('folder_id');
+                if (folder === 'inbox' && searchParams.get('cursor') === 'next+page/=')
+                    return ok({ value: [older] });
+                return ok(
+                    { value: inbox.filter((message) => !folder || message.parentFolderId === folder) },
+                    folder === 'inbox' ? 'next+page/=' : null,
+                );
+            }
+            if (operation === 'message') {
+                const message = [...inbox, older, draft].find((item) => item?.id === id);
+                if (message) return ok(message);
+            }
+            if (operation === 'attachments' && id === 'draft1')
+                return ok({ value: attachment ? [attachment] : [] });
+            if (
+                operation === 'attachment' &&
+                id === 'draft1' &&
+                searchParams.get('attachment_id') === 'file1'
+            )
+                return ok(attachment);
+            return route.fulfill({ status: 404, json: { message: 'Unknown mailbox item' } });
+        }
+
+        const body = request.postDataJSON();
+        writes.push({ operation, ...body });
+        if (operation === 'draft' || operation === 'update-draft') {
+            draft = {
+                id: 'draft1',
+                isDraft: true,
+                subject: body.subject,
+                body: { content: body.body },
+                toRecipients: body.to.map((address) => recipient(address)),
+            };
+            return ok({ id: draft.id });
+        }
+        if (operation === 'add-attachment') {
+            attachment = { id: 'file1', name: body.name, contentBytes: body.content_bytes, size: 5 };
+            draft.hasAttachments = true;
+            return ok({ id: attachment.id });
+        }
+        if (operation === 'move')
+            inbox.find((item) => item.id === body.message_id).parentFolderId = body.destination_id;
+        if (operation === 'delete-message')
+            inbox.splice(
+                inbox.findIndex((item) => item.id === body.message_id),
+                1,
+            );
+        if (operation === 'send' && body.subject === 'Unconfirmed') return route.abort('timedout');
+        return ok(null, null, 202);
+    });
+    await session.signIn('alex');
+    await page.goto('/outlook');
+    await expect(page.getByRole('button', { name: /Thursday appointment/ })).toBeVisible();
+
+    const dialog = page.getByRole('dialog');
+    return {
+        writes,
+        dialog,
+        reader: page.getByRole('article', { name: 'Message details' }),
+        button: (name) => page.getByRole('button', { name, exact: true }),
+        inside: (name) => dialog.getByRole('button', { name, exact: true }),
+        field: (name) => dialog.getByLabel(name, { exact: true }),
+    };
+}
+
+test('Outlook · open folder pages safely and confirm replies, forwards, moves and deletions', async ({
+    page,
+    session,
+}) => {
+    const { writes, dialog, reader, button, inside, field } = await openMailbox(page, session);
+    const folder = page.getByLabel('Mail folder');
+    await folder.selectOption('inbox');
+    await button('Next page').click();
+    await page.getByRole('button', { name: /February schedule/ }).click();
+    await expect(reader).toContainText('<strong>Team meeting</strong>');
+    await expect(reader.getByText('Team meeting', { exact: true })).toHaveCount(0);
+    await button('Previous page').click();
+    const appointment = page.getByRole('button', { name: /Thursday appointment/ });
+    await appointment.click();
+    await expect(reader).toContainText('available after 2 pm');
+    await shot(page, 'outlook-mail');
+
+    await button('Reply').click();
+    await field('Message').fill('Thursday works.');
+    await inside('Send').click();
+    await expect(dialog).toContainText('office@example.test');
+    expect(writes).toEqual([]);
+    await inside('Confirm send').click();
+    await expect(dialog).toHaveCount(0);
+    expect(writes[0]).toMatchObject({
+        operation: 'reply',
+        message_id: 'mail+1/=',
+        comment: 'Thursday works.',
+    });
+
+    await button('Forward').click();
+    await field('To').fill('staff@example.test');
+    await inside('Send').click();
+    await expect(dialog).toContainText('staff@example.test');
+    await inside('Confirm send').click();
+    await expect(dialog).toHaveCount(0);
+    expect(writes[1]).toMatchObject({
+        operation: 'forward',
+        message_id: 'mail+1/=',
+        to: ['staff@example.test'],
+    });
+
+    await button('Move').click();
+    await field('Move to folder').selectOption('archive');
+    expect(writes).toHaveLength(2);
+    await inside('Confirm move').click();
+    await expect(appointment).toHaveCount(0);
+    await folder.selectOption('archive');
+    await appointment.click();
+    await button('Delete').click();
+    await expect(dialog).toContainText('Thursday appointment');
+    expect(writes).toHaveLength(3);
+    await inside('Confirm delete').click();
+    await expect(page.getByText('No messages on this page.')).toBeVisible();
+    expect(writes[2]).toMatchObject({ operation: 'move', message_id: 'mail+1/=', destination_id: 'archive' });
+    expect(writes[3]).toMatchObject({ operation: 'delete-message', message_id: 'mail+1/=' });
+    expect(writes.every((call) => call.confirmed === true)).toBe(true);
+});
+
+test('Outlook · save an incomplete draft, edit, attach a file and send after review', async ({
+    page,
+    session,
+}) => {
+    const { writes, dialog, reader, button, inside, field } = await openMailbox(page, session);
+    await button('Compose').click();
+    await field('Message').fill('See the notes attached.');
+    await inside('Save draft').click();
+    await expect(reader).toContainText('See the notes attached.');
+    expect(writes[0]).toMatchObject({ operation: 'draft', to: [], subject: '' });
+    await button('Edit draft').click();
+    await field('To').fill('nora@example.test');
+    await field('Subject').fill('Meeting notes');
+    await inside('Save changes').click();
+    await expect(reader).toContainText('Meeting notes');
+    expect(writes[1]).toMatchObject({
+        operation: 'update-draft',
+        message_id: 'draft1',
+        to: ['nora@example.test'],
+    });
+    await button('Add attachment').click();
+    await dialog
+        .getByLabel(/File to attach/)
+        .setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Hello') });
+    expect(writes).toHaveLength(2);
+    await inside('Add attachment').click();
+    const download = page.waitForEvent('download');
+    await reader.getByRole('button', { name: /notes.txt/ }).click();
+    expect((await download).suggestedFilename()).toBe('notes.txt');
+    expect(writes[2]).toMatchObject({
+        operation: 'add-attachment',
+        message_id: 'draft1',
+        content_bytes: 'SGVsbG8=',
+    });
+    await button('Send draft').click();
+    await expect(dialog).toContainText('nora@example.test');
+    await expect(dialog).toContainText('This draft includes attachments.');
+    expect(writes).toHaveLength(3);
+    await inside('Confirm send').click();
+    await expect(page.getByText('Outlook accepted the message for sending.')).toBeVisible();
+    expect(writes[3]).toMatchObject({ operation: 'send-draft', message_id: 'draft1', confirmed: true });
+});
+
+test('Outlook · review recipients on mobile and block repeat sending after a timeout', async ({
+    page,
+    session,
+}) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const { writes, dialog, button, inside, field } = await openMailbox(page, session);
+    async function compose(subject) {
+        await button('Compose').click();
+        await field('To').fill('nora@example.test,lee@example.test');
+        await field('Subject').fill(subject);
+        await field('Message').fill('Can we talk tomorrow?');
+        await inside('Send').click();
+        await expect(dialog).toContainText('nora@example.test, lee@example.test');
+    }
+    await compose('Follow-up');
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(writes).toEqual([]);
+    await inside('Confirm send').click();
+    await expect(page.getByText('Outlook accepted the message for sending.')).toBeVisible();
+    expect(writes[0]).toMatchObject({
+        operation: 'send',
+        to: ['nora@example.test', 'lee@example.test'],
+        subject: 'Follow-up',
+        body: 'Can we talk tomorrow?',
+        confirmed: true,
+        request_key: expect.any(String),
+    });
+    await compose('Unconfirmed');
+    await inside('Confirm send').click();
+    await expect(dialog.getByRole('alert')).toContainText(
+        'Check the shared mailbox in Outlook before trying again.',
+    );
+    await expect(field('Message')).toHaveValue('Can we talk tomorrow?');
+    await expect(field('Subject')).toHaveValue('Unconfirmed');
+    await expect(inside('Send')).toBeDisabled();
+    expect(writes).toHaveLength(2);
+});

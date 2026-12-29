@@ -1,0 +1,7 @@
+<?php
+
+return [
+    'call_outcomes' => ['Connected', 'No answer', 'Left voicemail'],
+    'timezone' => env('DEMO_TIMEZONE', 'America/New_York'),
+    'now' => env('DEMO_NOW', '2027-01-15 12:00:00'),
+];

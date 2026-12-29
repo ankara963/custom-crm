@@ -1,0 +1,26 @@
+<?php
+
+namespace Database\Factories;
+
+use App\Models\Broker;
+use Illuminate\Database\Eloquent\Factories\Factory;
+
+/**
+ * @extends Factory<Broker>
+ */
+class BrokerFactory extends Factory
+{
+    /**
+     * Define the model's default state.
+     *
+     * @return array<string, mixed>
+     */
+    public function definition(): array
+    {
+        return [
+            'name' => 'Sample broker '.fake()->unique()->numerify('####'),
+            'code' => 'demo-'.fake()->uuid(),
+            'active' => true,
+        ];
+    }
+}
