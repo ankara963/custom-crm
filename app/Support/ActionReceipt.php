@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 final class ActionReceipt
@@ -37,7 +38,14 @@ final class ActionReceipt
                 return $result;
             });
         } catch (QueryException $e) {
-            report($e);
+            if (str_starts_with($operation, 'document.')) {
+                Log::error('Document write failed', [
+                    'operation' => explode(':', $operation, 2)[0],
+                    'sqlstate' => (string) $e->getCode(),
+                ]);
+            } else {
+                report($e);
+            }
             throw ValidationException::withMessages(['save' => 'Could not save. No changes were made. Check the latest record and retry.']);
         }
     }

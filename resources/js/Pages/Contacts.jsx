@@ -13,10 +13,24 @@ export default function Contacts({ contacts, filters }) {
             <section className="panel overflow-hidden">
                 {contacts.data.length === 0 ? (
                     <div className="p-10 text-center text-muted">
-                        No matching contacts.{' '}
-                        <Link href="/contacts" className="font-medium text-brand underline">
-                            Clear filters
-                        </Link>
+                        {filters.q || filters.owner ? (
+                            <>
+                                No matching contacts.{' '}
+                                <Link href="/contacts" className="font-medium text-brand underline">
+                                    Clear filters
+                                </Link>
+                            </>
+                        ) : (
+                            <>
+                                <h2 className="font-semibold text-ink">No contacts yet</h2>
+                                <p className="mt-1 mb-4">
+                                    Convert a lead and choose Create a new contact to add your first customer.
+                                </p>
+                                <Link href="/leads" className="btn">
+                                    Open Leads
+                                </Link>
+                            </>
+                        )}
                     </div>
                 ) : (
                     <table className="w-full table-fixed text-left">
@@ -46,6 +60,11 @@ export default function Contacts({ contacts, filters }) {
                                                 <Avatar name={person.name} />
                                                 <div className="min-w-0 wrap-anywhere">
                                                     {person.name}
+                                                    {person.do_not_contact_at && (
+                                                        <p className="text-xs font-semibold text-red-800">
+                                                            Do not contact
+                                                        </p>
+                                                    )}
                                                     {person.company && (
                                                         <p className="mt-0.5 text-xs font-normal text-muted">
                                                             {person.company}

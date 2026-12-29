@@ -38,6 +38,7 @@ export default function Index({
     leads,
     total,
     hasLeads,
+    hasConverted,
     lastPage,
     criteria,
     normalized,
@@ -154,6 +155,7 @@ export default function Index({
         </option>
     ));
     const selection = active ? 'saved-' + active.id : filters.view;
+    const showConverted = hasConverted && !filters.q && !activeFilters.length;
     const clear = filters.q || activeFilters.length ? clearFilters : () => visit({ view: 'all' });
 
     return (
@@ -403,7 +405,14 @@ export default function Index({
                                                             title={lead.name}
                                                         >
                                                             <Avatar name={lead.name} />
-                                                            <span className="truncate">{lead.name}</span>
+                                                            <span className="min-w-0 truncate">
+                                                                {lead.name}
+                                                                {lead.do_not_contact && (
+                                                                    <span className="block text-xs text-red-800">
+                                                                        Do not contact
+                                                                    </span>
+                                                                )}
+                                                            </span>
                                                         </Link>
                                                     </th>
                                                 ) : (
@@ -467,6 +476,11 @@ export default function Index({
                                     >
                                         <div className="min-w-0 flex-1 text-sm">
                                             <h2 className="truncate font-semibold">{lead.name}</h2>
+                                            {lead.do_not_contact && (
+                                                <span className="text-xs font-semibold text-red-800">
+                                                    Do not contact
+                                                </span>
+                                            )}
                                             {columns.includes('contact') && (
                                                 <div className="truncate text-muted">
                                                     {cell(lead, 'contact')}
@@ -510,14 +524,32 @@ export default function Index({
                     <div className="flex flex-col items-center px-5 py-14 text-center">
                         <SearchX className="mb-3 text-muted" size={27} />
                         <h2 className="font-semibold">
-                            {hasLeads ? 'No leads match this view' : 'No leads yet'}
+                            {showConverted
+                                ? 'No open leads'
+                                : hasLeads
+                                  ? 'No leads match this view'
+                                  : 'No leads yet'}
                         </h2>
                         <p className="mt-1 mb-5 text-sm text-muted">
-                            {hasLeads
-                                ? 'Try another search or change the filters.'
-                                : 'Create a lead to start tracking an inquiry.'}
+                            {showConverted
+                                ? 'Converted leads move to Deals. You can also find the customer in Contacts.'
+                                : hasLeads
+                                  ? 'Try another search or change the filters.'
+                                  : 'Create a lead to start tracking an inquiry.'}
                         </p>
-                        {hasLeads ? (
+                        {showConverted ? (
+                            <div className="flex flex-wrap justify-center gap-2">
+                                <Link className="btn btn-primary" href="/deals">
+                                    View deals
+                                </Link>
+                                <Link className="btn" href="/contacts">
+                                    View contacts
+                                </Link>
+                                <Link className="btn" href="/leads?view=converted">
+                                    Converted leads
+                                </Link>
+                            </div>
+                        ) : hasLeads ? (
                             <button className="btn" onClick={clear}>
                                 {filters.q || activeFilters.length ? 'Clear filters' : 'Show all leads'}
                             </button>

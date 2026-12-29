@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Models\Concerns\DemoRecord;
+use App\Support\BusinessClock;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -19,7 +21,14 @@ class Deal extends Model
 
     protected function casts(): array
     {
-        return ['converted_at' => 'immutable_datetime', 'version' => 'integer', 'accepted_total_cents' => 'integer', 'closed_at' => 'immutable_datetime', 'completed_at' => 'immutable_datetime'];
+        return ['follow_up_at' => 'immutable_datetime', 'converted_at' => 'immutable_datetime', 'version' => 'integer', 'accepted_total_cents' => 'integer', 'closed_at' => 'immutable_datetime', 'completed_at' => 'immutable_datetime'];
+    }
+
+    /** Resolve on read so a due callback reappears even without a scheduled worker. */
+    protected function followUpStatus(): Attribute
+    {
+        return Attribute::get(fn (?string $status) => $status === 'postponed'
+            && $this->follow_up_at?->lte(app(BusinessClock::class)->now()) ? 'active' : ($status ?? 'active'));
     }
 
     public function lead(): BelongsTo

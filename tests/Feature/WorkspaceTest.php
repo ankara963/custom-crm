@@ -45,11 +45,23 @@ it('orders recent referrals by business event time and breaks ties by event ID',
             'occurred_at' => '2027-01-15 17:00:00', 'changes' => ['Note' => ['old' => null, 'new' => 'Follow up']],
         ]);
     }
-    $home = $this->actingAs($this->sam)->get('/')->assertInertia(fn (Assert $page) => $page
+    $home = $this->actingAs($this->sam)->get('/?recent=broker')->assertInertia(fn (Assert $page) => $page
         ->has('recent', 7)->where('recent.0.name', 'Maya Torres')->where('recent.1.name', 'Eli Reed')
         ->where('recent.0.broker.name', 'Aharon')->where('recent.0.owner.name', 'Alex')
         ->missing('recent.0.note')->missing('recent.0.request_key'));
     expect(array_unique(array_column($home->inertiaProps('recent'), 'source')))->toBe(['broker']);
+});
+
+it('returns a direct job once on Home and keeps the separate broker view for each role', function (): void {
+    $lead = Lead::findOrFail(3);
+    LeadEvent::factory()->for($lead)->create(['occurred_at' => '2027-01-15 17:00:00']);
+    foreach ([$this->alex, $this->sam] as $actor) {
+        $rows = $this->actingAs($actor)->get('/')->assertOk()->inertiaProps('recent');
+        expect($rows[0]['source'])->toBe('direct')
+            ->and($rows[0]['deal']['id'])->toBe($lead->deal->id)
+            ->and(array_count_values(array_column($rows, 'id'))[$lead->id])->toBe(1);
+        expect(array_column($this->get('/?recent=broker')->inertiaProps('recent'), 'id'))->not->toContain($lead->id);
+    }
 });
 
 it('shows separate inquiries on a linked contact, lead timeline and the correct broker record', function (): void {

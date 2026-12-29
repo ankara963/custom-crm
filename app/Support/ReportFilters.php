@@ -9,6 +9,8 @@ use Illuminate\Validation\ValidationException;
 
 final readonly class ReportFilters
 {
+    public const SCOPES = ['all', 'walkthrough', 'exclude_qa'];
+
     public const VIEWS = [
         'broker' => 'Sales by broker', 'service' => 'Sales by service',
         'collections' => 'Collections', 'pipeline' => 'Pipeline', 'entries' => 'Stage entries',
@@ -43,7 +45,7 @@ final readonly class ReportFilters
         $input += ['view' => 'broker', 'scope' => 'all', 'range' => 'month'];
         $data = Validator::make($input, [
             'view' => ['required', 'string', Rule::in(array_keys(self::VIEWS))],
-            'scope' => ['required', 'string', 'in:walkthrough,all'],
+            'scope' => ['required', 'string', Rule::in(self::SCOPES)],
             'range' => ['required', 'string', 'in:today,week,month,custom'],
             'from' => ['bail', 'required_if:range,custom', 'prohibited_unless:range,custom', 'date_format:Y-m-d', 'before_or_equal:'.$now->toDateString()],
             'to' => ['bail', 'required_if:range,custom', 'prohibited_unless:range,custom', 'date_format:Y-m-d', 'before_or_equal:'.$now->toDateString(), 'after_or_equal:from'],

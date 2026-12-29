@@ -18,7 +18,7 @@ class Quote extends Model
 
     protected function casts(): array
     {
-        return ['given_at' => 'immutable_datetime', 'version' => 'integer', 'revision' => 'integer', 'amount_cents' => 'integer'];
+        return ['declined_at' => 'immutable_datetime', 'given_at' => 'immutable_datetime', 'version' => 'integer', 'revision' => 'integer', 'amount_cents' => 'integer'];
     }
 
     public function deal(): BelongsTo

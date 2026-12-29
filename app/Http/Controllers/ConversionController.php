@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Support\ActionReceipt;
 use App\Support\BusinessClock;
 use App\Support\History;
+use App\Support\SalesOutreach;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
@@ -34,7 +35,7 @@ class ConversionController extends Controller
         return response()->json([
             'lead' => $lead->only('id', 'name', 'version', 'email', 'phone', 'source', 'broker', 'service', 'creator',
                 'owner', 'contact_id', 'next_action', 'open_tasks_count', 'interactions_count'),
-            'contacts' => $contacts->map(fn (Contact $contact) => $contact->only('id', 'name', 'email', 'phone', 'company')),
+            'contacts' => $contacts->map(fn (Contact $contact) => $contact->only('id', 'name', 'email', 'phone', 'company', 'do_not_contact_at')),
             'tasks' => $lead->tasks()->where('state', 'open')->with('assignee:id,name')
                 ->orderBy('due_at')->orderBy('id')->get(['id', 'subject', 'assignee_id', 'due_at']),
             'recent' => $lead->interactions()->latest('occurred_at')->latest('id')->limit(3)
@@ -77,6 +78,10 @@ class ConversionController extends Controller
             if ($data['review'] !== $this->review($contacts)) {
                 throw ValidationException::withMessages(['version' => 'Contact details changed. Reload to review the matches again.']);
             }
+            if ($lead->contact_id && $contacts->find($lead->contact_id)?->do_not_contact_at
+                && ($data['choice'] !== 'reuse' || (int) $data['contact_id'] !== $lead->contact_id)) {
+                throw ValidationException::withMessages(['contact_id' => 'Keep the linked customer to preserve their Do not contact request.']);
+            }
             if ($data['choice'] === 'reuse') {
                 $contact = $contacts->find($data['contact_id']);
                 if (! $contact) {
@@ -99,6 +104,9 @@ class ConversionController extends Controller
                 'contact_id' => $contact->id, 'walkthrough_key' => $contact->walkthrough_key,
                 'converted_at' => $at, 'version' => $lead->version + 1,
             ])->save();
+            if ($contact->do_not_contact_at) {
+                SalesOutreach::cancel($lead, 'Do not contact');
+            }
             History::record($lead, $request->user(), 'converted', [
                 'Deal' => $deal->name, 'Service' => $service->name,
                 'Contact' => $contact->name, 'Contact ID' => ['old' => $before, 'new' => $contact->id],
@@ -126,7 +134,7 @@ class ConversionController extends Controller
             if ($lead->normalized_phone) {
                 $match->orWhere('normalized_phone', $lead->normalized_phone);
             }
-        })->orderBy('id')->get(['id', 'name', 'email', 'phone', 'company', 'version', 'walkthrough_key']);
+        })->orderBy('id')->get(['id', 'name', 'email', 'phone', 'company', 'version', 'walkthrough_key', 'do_not_contact_at']);
     }
 
     /** @param  Collection<int, Contact>  $contacts */

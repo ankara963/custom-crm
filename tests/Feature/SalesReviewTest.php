@@ -25,6 +25,7 @@ it('routes obsolete parked-deal bookmarks to parked leads when no legacy deals e
 it('limits deal actions to the next evidence step on both layouts and on each record', function (string $layout): void {
     $this->get('/deals?layout='.$layout)->assertInertia(fn (Assert $page) => $page
         ->where('filters.view', 'all')->where('total', 3)->where('openLeads', 21)
+        ->where('deals.0.lead.next_task.assignee.name', 'Sam')->missing('deals.0.lead.outreach')
         ->where('deals.0.actions', ['Closed'])->where('deals.1.actions', ['Completed'])
         ->where('deals.2.actions', [])->where('deals.2.billing.invoice.id', 1));
     $this->get('/deals?view=progress&layout='.$layout)->assertInertia(fn (Assert $page) => $page
@@ -48,9 +49,20 @@ it('puts a pending job with stopped calls into review without changing the stage
     $this->get('/deals?view=review')->assertInertia(fn (Assert $page) => $page
         ->where('total', 1)->where('deals.0.needs_review', true)->where('deals.0.calls_stopped', true)
         ->where('deals.0.lead.stage', 'Pending')->where('deals.0.lead.next_task', null)
+        ->where('deals.0.lead.outreach.name', 'Jo Park')->where('deals.0.lead.outreach.phone', $lead->contact->phone)
+        ->missing('deals.0.lead.outreach.email')->missing('deals.0.lead.contact')->missing('deals.0.lead.phone')
         ->where('totals.Pending.amount_cents', 60000));
     $this->get('/deals/3')->assertInertia(fn (Assert $page) => $page
         ->where('deal.needs_review', true)->where('deal.calls_stopped', true));
+
+    $this->postJson('/leads/3/tasks', ['request_key' => (string) Str::uuid()] + $this->action + [
+        'kind' => 'task', 'subject' => 'Review pricing', 'due_at' => '2027-02-15T10:00', 'assignee_id' => 1,
+    ])->assertOk();
+    $this->get('/deals?view=review')->assertInertia(fn (Assert $page) => $page->where('total', 0));
+    $this->get('/deals?q=Jo+Park')->assertInertia(fn (Assert $page) => $page
+        ->where('deals.0.lead.stage', 'Pending')->where('deals.0.lead.next_task.assignee.name', 'Alex')
+        ->where('deals.0.current_quote.id', 3)->where('deals.0.calls_stopped', true)->missing('deals.0.lead.outreach'));
+    expect($lead->tasks()->where('state', 'open')->sole()->kind)->toBe('task');
 });
 
 it('searches job titles, customers, quote IDs and versions under staff access', function (int $id): void {

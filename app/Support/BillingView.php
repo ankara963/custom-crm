@@ -49,9 +49,11 @@ final readonly class BillingView
 
         return [
             'id' => $deal->id, 'stage' => $deal->lead->stage,
+            'do_not_contact' => $deal->contact->do_not_contact_at !== null,
             'customer' => $invoice['customer_name'] ?? $deal->contact->name,
             'service' => $invoice['service_name'] ?? $deal->service->name,
-            'blocked' => (bool) ($deal->lead->parked_at || ! $valid || $unresolved),
+            'blocked' => (bool) ($deal->lead->parked_at || ! $valid || $unresolved || $quote?->declined_at
+                || (! $invoice && ($deal->follow_up_status !== 'active' || $deal->contact->do_not_contact_at))),
             'gap' => $deal->billing_gap,
             'closed_at' => $deal->closed_at, 'close_cause' => $deal->close_cause,
             'completed_at' => $deal->completed_at, 'completion_note' => $deal->completion_note,

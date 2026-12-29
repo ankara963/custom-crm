@@ -13,6 +13,7 @@ final class QuoteView
         $job = $quote->deal;
 
         return match (true) {
+            $quote->declined_at !== null => 'declined',
             $job->accepted_quote_id === $quote->id => 'accepted',
             $job->accepted_quote_id !== null || ! DealStages::canQuote($job->lead) => 'superseded',
             $quote->status === 'draft' => 'draft',

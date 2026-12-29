@@ -4,6 +4,7 @@ import { Banknote, CheckCheck, FileSignature, ArrowUpRight } from 'lucide-react'
 import { Dialog, pretty } from './Common';
 import { requestKey } from './LeadForm';
 import { money } from './QuoteVersions';
+import { cents, dateAfter, rowName } from '@/Pages/Quotes/terms';
 
 const Context = createContext(null);
 export const useBilling = () => useContext(Context);
@@ -17,15 +18,18 @@ const storageKey = 'leviosa.pendingBilling';
 function initial(billing, kind, { generation, now, today, auth }) {
     const base = { quote_id: billing.quote.id, request_key: requestKey(), generation };
     if (kind === 'complete') {
-        const tomorrow = new Date(today + 'T00:00:00Z');
-        tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+        // Receipts settle the oldest dues first. A past-due row can precede another unpaid installment.
+        const oldest = billing.invoice?.next_due?.due_date;
+        const upcoming = billing.quote.rows.find(
+            (row) => oldest && row.due_date >= oldest && row.due_date + 'T10:00' > now,
+        );
         return {
             ...base,
             note: '',
             confirmed: false,
             callback: false,
             assignee_id: auth.user.id,
-            due_at: tomorrow.toISOString().slice(0, 10) + 'T10:00',
+            due_at: (upcoming?.due_date ?? dateAfter(today, 1)) + 'T10:00',
         };
     }
     return {
@@ -202,18 +206,13 @@ function ReviewTerms({ billing }) {
                         {money(quote.amount_cents)}
                     </p>
                     <ol className="mt-2 max-h-36 divide-y overflow-y-auto border-t tabular-nums">
-                        {quote.rows.map((row) => (
+                        {quote.rows.map((row, index) => (
                             <li
                                 key={row.position}
                                 className="flex flex-wrap items-center justify-between gap-1 py-1.5"
                             >
                                 <span>
-                                    {row.kind === 'deposit'
-                                        ? 'Deposit'
-                                        : row.kind === 'full'
-                                          ? 'Pay in full'
-                                          : 'Payment ' + row.position}{' '}
-                                    · {pretty(row.due_date, timezone)}
+                                    {rowName(row, index, quote.rows)} · {pretty(row.due_date, timezone)}
                                 </span>
                                 {money(row.amount_cents)}
                             </li>
@@ -236,7 +235,13 @@ function BillingDialog({ command, close }) {
     const receipt = kind === 'receipts';
     const title = actions[kind][0];
     const form = useForm(data);
-    const { errors, processing } = form;
+    const { processing } = form;
+    const { invoice, quote } = billing;
+    const balance = invoice?.balance_cents ?? quote.amount_cents;
+    const overpayment = receipt && !waiting && cents(form.data.amount.trim()) > balance;
+    const errors = overpayment
+        ? { ...form.errors, amount: 'The maximum payment is ' + money(balance) + '.' }
+        : form.errors;
     const node = useRef(null);
     const [focusError, setFocusError] = useState(false);
     // Wait for React to render the field errors and re-enable the form before moving focus.
@@ -248,10 +253,13 @@ function BillingDialog({ command, close }) {
             setFocusError(false);
         }
     }, [focusError, processing, waiting, errors]);
-    const { invoice, quote } = billing;
-    const balance = invoice?.balance_cents ?? quote.amount_cents;
     const stale =
-        errors.generation || errors.quote_id || errors.current_quote_id || errors.request_key || errors.stage;
+        errors.generation ||
+        errors.quote_id ||
+        errors.current_quote_id ||
+        errors.request_key ||
+        errors.stage ||
+        errors.outreach;
     const cancel = () => {
         if (processing) return;
         if (waiting && !window.confirm('Stop recovery? Check the invoice before recording another payment.'))
@@ -265,7 +273,7 @@ function BillingDialog({ command, close }) {
     };
     function submit(e) {
         e.preventDefault();
-        if (processing || stale) return;
+        if (processing || stale || overpayment) return;
         const payload = { ...form.data };
         if (complete && !payload.callback) {
             delete payload.due_at;
@@ -327,7 +335,7 @@ function BillingDialog({ command, close }) {
                         : undefined}
                 </Tag>
                 {errors[key] && (
-                    <p className="error" id={key + '-error'}>
+                    <p className="error" id={key + '-error'} role="alert">
                         {errors[key]}
                     </p>
                 )}
@@ -472,8 +480,21 @@ function BillingDialog({ command, close }) {
                                     'data-focus': true,
                                     maxLength: 2000,
                                 })}
-                                {checkbox('callback', 'Schedule a collections callback')}
-                                {form.data.callback && (
+                                {invoice?.next_due && (
+                                    <p className="text-[13px]">
+                                        {invoice.next_due.overdue ? 'Oldest unpaid amount' : 'Next payment'} ·{' '}
+                                        <strong>{money(invoice.next_due.balance_cents)}</strong> due{' '}
+                                        {pretty(invoice.next_due.due_date, timezone)}
+                                    </p>
+                                )}
+                                {billing.do_not_contact ? (
+                                    <p className="text-[13px] text-amber-900">
+                                        Do not contact. Collections callbacks are unavailable.
+                                    </p>
+                                ) : (
+                                    checkbox('callback', 'Schedule a collections callback')
+                                )}
+                                {!billing.do_not_contact && form.data.callback && (
                                     <>
                                         {field('assignee_id', 'Assignee')}
                                         {field('due_at', 'Callback date and time', {
@@ -523,7 +544,7 @@ function BillingDialog({ command, close }) {
                     <button type="button" className="btn" disabled={processing} onClick={cancel}>
                         Cancel
                     </button>
-                    <button className="btn btn-primary" disabled={processing || !!stale}>
+                    <button className="btn btn-primary" disabled={processing || !!stale || overpayment}>
                         {processing
                             ? 'Saving…'
                             : waiting

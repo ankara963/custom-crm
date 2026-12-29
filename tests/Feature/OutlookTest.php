@@ -140,7 +140,9 @@ it('requires an initial read, confirmation and a unique request key, then replay
 });
 
 it('preserves an unknown send after a timeout and permits correction of a rejected request', function (): void {
-    Http::fakeSequence()->push(['value' => []])->push(['error' => ['message' => 'private']], 400)->pushFailedConnection();
+    $message = ['id' => 'm1', 'from' => ['emailAddress' => ['address' => 'one@example.test']]];
+    Http::fakeSequence()->push(['value' => []])->push($message)->push(['error' => ['message' => 'private']], 400)
+        ->push($message)->pushFailedConnection();
     verifyOutlook();
     $payload = confirmedOutlook(['message_id' => 'm1', 'comment' => 'hello']);
     $url = '/outlook/api/reply';
@@ -155,8 +157,12 @@ it('maps draft, attachment, reply, forward, move and delete operations and strip
     $id = 'm+/=';
     $path = $base.'/'.rawurlencode($id);
     $draft = ['id' => $id, 'subject' => 'private', 'body' => ['content' => 'private']];
-    Http::fakeSequence()->push(['value' => []])->push($draft, 201)->push($draft)
-        ->push(['id' => 'file1'], 201)->push('', 202)->push('', 202)->push('', 202)->push(['id' => 'm3'], 201)->push('', 204);
+    $recipient = ['emailAddress' => ['address' => 'one@example.test']];
+    $metadata = ['id' => $id, 'isDraft' => true, 'toRecipients' => [$recipient]];
+    Http::fakeSequence()->push(['value' => []])->push($draft, 201)
+        ->push(['toRecipients' => []] + $metadata)->push($draft)
+        ->push($metadata)->push(['id' => 'file1'], 201)->push($metadata)->push('', 202)
+        ->push(['id' => $id, 'from' => $recipient])->push('', 202)->push('', 202)->push(['id' => 'm3'], 201)->push('', 204);
     verifyOutlook();
     $data = confirmedOutlook(['to' => [], 'subject' => 'Draft']);
     $this->postJson('/outlook/api/draft', $data)->assertOk()->assertExactJson(['data' => ['id' => $id], 'status' => 201, 'cursor' => null]);
@@ -175,9 +181,13 @@ it('maps draft, attachment, reply, forward, move and delete operations and strip
     Http::assertSentInOrder([
         fn (Request $r): bool => str_starts_with($r->url(), $base.'?'),
         fn (Request $r): bool => $r->method() === 'POST' && $r->url() === $base && $r['toRecipients'] === [],
+        fn (Request $r): bool => $r->method() === 'GET' && str_contains($r->url(), 'bccRecipients'),
         fn (Request $r): bool => $r->method() === 'PATCH' && $r->url() === $path && $r['subject'] === 'Edited' && ! isset($r['bccRecipients']),
+        fn (Request $r): bool => $r->method() === 'GET' && str_contains($r->url(), 'bccRecipients'),
         fn (Request $r): bool => $r->url() === $path.'/attachments' && $r['contentBytes'] === 'aGVsbG8=' && $r['@odata.type'] === '#microsoft.graph.fileAttachment',
+        fn (Request $r): bool => $r->method() === 'GET' && str_contains($r->url(), 'bccRecipients'),
         fn (Request $r): bool => $r->url() === $path.'/send' && $r->body() === '',
+        fn (Request $r): bool => $r->method() === 'GET' && str_contains($r->url(), 'replyTo'),
         fn (Request $r): bool => $r->url() === $path.'/reply' && $r->data() === ['comment' => 'Thanks'],
         fn (Request $r): bool => $r->url() === $path.'/forward' && $r['toRecipients'][0]['emailAddress']['address'] === 'a@example.test',
         fn (Request $r): bool => $r->url() === $path.'/move' && $r->data() === ['destinationId' => 'archive'],
@@ -212,7 +222,9 @@ it('requests inclusive local calendar dates, converts returned times and checks 
 
 it('creates, edits and deletes a calendar event in the business timezone without discarding untouched fields', function (): void {
     $base = 'https://forwarder.test/api/public/outlook/me/events';
-    Http::fakeSequence()->push(['value' => []])->push(['id' => 'created'], 201)->push(['id' => 'created'])->push('', 204);
+    $metadata = ['id' => 'created', 'attendees' => []];
+    Http::fakeSequence()->push(['value' => []])->push(['id' => 'created'], 201)
+        ->push($metadata)->push(['id' => 'created'])->push($metadata)->push('', 204);
     verifyOutlook();
     $event = confirmedOutlook(['subject' => 'Call', 'start' => '2027-01-04T09:00', 'end' => '2027-01-04T09:30', 'location' => 'HQ', 'body' => 'Private note']);
     $this->postJson('/outlook/api/create-event', $event)->assertOk()->assertJsonPath('data.id', 'created');
@@ -223,7 +235,9 @@ it('creates, edits and deletes a calendar event in the business timezone without
         fn (Request $r): bool => str_starts_with($r->url(), 'https://forwarder.test/api/public/outlook/me/messages?'),
         fn (Request $r): bool => $r->url() === $base && $r['transactionId'] === $event['request_key'] && $r['start']['timeZone'] === 'America/New_York'
             && $r['end']['dateTime'] === '2027-01-04T09:30:00' && $r['location']['displayName'] === 'HQ',
+        fn (Request $r): bool => $r->method() === 'GET' && str_starts_with($r->url(), $base.'/created?') && str_contains($r->url(), 'attendees'),
         fn (Request $r): bool => $r->method() === 'PATCH' && $r->url() === $base.'/created' && $r->data() === ['subject' => 'Planning'],
+        fn (Request $r): bool => $r->method() === 'GET' && str_starts_with($r->url(), $base.'/created?') && str_contains($r->url(), 'attendees'),
         fn (Request $r): bool => $r->method() === 'DELETE' && $r->url() === $base.'/created',
     ]);
 });
@@ -271,7 +285,14 @@ it('guards reopened linked drafts against profile edits, address substitution, r
     Http::fakeSequence()->push(['value' => []])->push(['id' => 'draft-123'], 201)->push(['id' => 'moved-123'], 201)
         ->push(['value' => []]);
     verifyOutlook();
-    $version = $this->get('/outlook?lead=3')->inertiaProps('outreach.version');
+    $jo = Contact::findOrFail(3);
+    $original = [
+        'name' => $jo->name, 'phone' => $jo->phone, 'email' => $jo->email, 'phone_conflict' => false,
+        'email_conflict' => false, 'lead_id' => 3, 'contact_id' => $jo->id,
+    ];
+    // A pre-upgrade draft should still open if the linked record is unchanged.
+    $version = hash_hmac('sha256', json_encode([$original, $jo->version], JSON_THROW_ON_ERROR), config('app.key'));
+    expect($this->get('/outlook?lead=3')->inertiaProps('outreach.version'))->toBe($version);
     $draft = confirmedOutlook(['to' => ['jo@example.test'], 'subject' => 'Review', 'body' => 'Hello', 'outreach' => ['lead_id' => 3, 'version' => $version]]);
     $this->postJson('/outlook/api/draft', $draft)->assertOk()->assertExactJson(['data' => ['id' => 'draft-123'], 'status' => 201, 'cursor' => null]);
     $saved = DB::table('action_receipts')->sole();
@@ -279,9 +300,9 @@ it('guards reopened linked drafts against profile edits, address substitution, r
     $this->postJson('/outlook/api/move', confirmedOutlook(['message_id' => 'draft-123', 'destination_id' => 'folder-2']))->assertOk();
     $message = ['message_id' => 'moved-123'];
     $this->postJson('/outlook/api/update-draft', confirmedOutlook($message + ['to' => ['other@example.test'], 'subject' => 'Review']))->assertConflict()->assertJsonPath('reason', 'recipient_changed');
-    $jo = Contact::findOrFail(3);
     foreach (['qa-new@example.test', null] as $email) {
         $jo->update(['email' => $email]);
+        $this->postJson('/outlook/api/add-attachment', confirmedOutlook($message + ['name' => 'file.txt', 'content_bytes' => 'aGVsbG8=']))->assertConflict()->assertJsonPath('reason', 'recipient_changed');
         $this->postJson('/outlook/api/send-draft', confirmedOutlook($message))->assertConflict()->assertJsonPath('reason', 'recipient_changed');
     }
     app(DemoDataset::class)->reset();
@@ -317,4 +338,88 @@ it('rejects incomplete and mixed CRM contexts without contacting the gateway', f
         $this->actingAs($this->alex)->postJson('/outlook/api/send', $payload + ['outreach' => $context])->assertUnprocessable();
     }
     Http::assertNothingSent();
+});
+
+it('honors an opt-out on CRM links, saved drafts, forwards and directly typed Outlook addresses', function (): void {
+    Http::fakeSequence()->push(['value' => []])->push(['id' => 'saved'], 201);
+    verifyOutlook();
+    $version = $this->get('/outlook?lead=3')->inertiaProps('outreach.version');
+    $input = ['to' => ['jo@example.test'], 'subject' => 'Quote', 'body' => 'Details', 'outreach' => ['lead_id' => 3, 'version' => $version]];
+    $this->postJson('/outlook/api/draft', confirmedOutlook($input))->assertOk();
+    Contact::whereKey(3)->update(['do_not_contact_at' => now()]);
+    foreach (['lead', 'contact'] as $source) {
+        $this->get('/outlook?'.$source.'=3')->assertInertia(fn ($page) => $page->where('recipient', null)->where('outreach.blocked', true));
+    }
+    $manual = ['to' => ['other@example.test', 'JO@EXAMPLE.TEST'], 'subject' => 'Quote', 'body' => 'Details'];
+    foreach ([
+        ['send', $input], ['send', $manual], ['draft', $manual], ['forward', ['message_id' => 'src'] + $manual],
+        ['update-draft', ['message_id' => 'manual'] + $manual], ['send-draft', ['message_id' => 'saved']],
+        ['add-attachment', ['message_id' => 'saved', 'name' => 'file.txt', 'content_bytes' => 'aGVsbG8=']],
+    ] as [$action, $fields]) {
+        $this->postJson('/outlook/api/'.$action, confirmedOutlook($fields))->assertConflict()
+            ->assertJsonPath('reason', 'outreach_blocked')->assertJsonPath('uncertain', false);
+    }
+    Http::assertSentCount(2);
+    expect(DB::table('action_receipts')->count())->toBe(1);
+});
+
+it('blocks linked Outlook composition for an inactive deal without changing the contact preference', function (string $status): void {
+    Http::fakeSequence()->push(['value' => []]);
+    verifyOutlook();
+    $version = $this->get('/outlook?lead=3')->inertiaProps('outreach.version');
+    Lead::findOrFail(3)->deal()->update(['follow_up_status' => $status, 'follow_up_at' => '2027-01-16 15:00:00']);
+    $this->get('/outlook?lead=3')->assertInertia(fn ($page) => $page->where('recipient', null)->where('outreach.blocked', true));
+    $this->get('/outlook?contact=3')->assertInertia(fn ($page) => $page->where('recipient', 'jo@example.test')->where('outreach.blocked', false));
+    $this->postJson('/outlook/api/send', confirmedOutlook([
+        'to' => ['jo@example.test'], 'subject' => 'Quote', 'body' => 'Follow up', 'outreach' => ['lead_id' => 3, 'version' => $version],
+    ]))->assertConflict()->assertJsonPath('reason', 'outreach_blocked');
+    Http::assertSentCount(1);
+})->with(['declined', 'postponed']);
+
+it('checks real reply and draft destinations server-side and refuses incomplete provider responses', function (): void {
+    $allowed = ['emailAddress' => ['address' => 'other@example.test']];
+    $blocked = ['emailAddress' => ['address' => 'JO@example.test']];
+    $draft = ['id' => 'm1', 'isDraft' => true, 'toRecipients' => [$allowed]];
+    Http::fakeSequence()->push(['value' => []])
+        ->push(['id' => 'm1', 'from' => $blocked])
+        ->push(['id' => 'm1', 'from' => $allowed, 'replyTo' => [$allowed, $blocked]])
+        ->push(['toRecipients' => [$allowed, $blocked]] + $draft)
+        ->push(['ccRecipients' => [$blocked]] + $draft)
+        ->push(['bccRecipients' => [$blocked]] + $draft)
+        ->push(['id' => 'other', 'from' => $allowed])
+        ->push(['bccRecipients' => [['emailAddress' => []]]] + $draft);
+    verifyOutlook();
+    Contact::whereKey(3)->update(['do_not_contact_at' => now()]);
+    $fields = confirmedOutlook(['message_id' => 'm1', 'comment' => 'Thanks', 'to' => ['other@example.test']]);
+    foreach (['reply', 'reply', 'send-draft', 'send-draft', 'send-draft'] as $action) {
+        $this->postJson('/outlook/api/'.$action, $fields)->assertConflict()->assertJsonPath('reason', 'outreach_blocked');
+    }
+    foreach (['reply', 'send-draft'] as $action) {
+        $this->postJson('/outlook/api/'.$action, $fields)->assertConflict()->assertJsonPath('reason', 'recipient_unverified');
+    }
+    Http::assertNotSent(fn (Request $request): bool => $request->method() !== 'GET');
+    expect(DB::table('action_receipts')->count())->toBe(0);
+});
+
+it('checks retained draft recipients and meeting participants before changing Outlook records', function (): void {
+    $blocked = ['emailAddress' => ['address' => 'jo@example.test']];
+    $draft = ['id' => 'm1', 'isDraft' => true, 'toRecipients' => [], 'ccRecipients' => [$blocked]];
+    Http::fakeSequence()->push(['value' => []])->push($draft)->push($draft)
+        ->push(['id' => 'event', 'attendees' => [$blocked]])
+        ->push(['id' => 'event', 'attendees' => [], 'isOrganizer' => false, 'organizer' => $blocked])
+        ->push(['id' => 'event']);
+    verifyOutlook();
+    $contact = Contact::findOrFail(3);
+    $contact->forceFill(['email' => 'second@example.test', 'do_not_contact_at' => now()])->save();
+    foreach ([
+        'update-draft' => ['message_id' => 'm1', 'to' => ['other@example.test']],
+        'add-attachment' => ['message_id' => 'm1', 'name' => 'file.txt', 'content_bytes' => 'aGVsbG8='],
+        'update-event' => ['event_id' => 'event', 'subject' => 'Planning'],
+        'delete-event' => ['event_id' => 'event'],
+    ] as $action => $fields) {
+        $this->postJson('/outlook/api/'.$action, confirmedOutlook($fields))->assertConflict()->assertJsonPath('reason', 'outreach_blocked');
+    }
+    $this->postJson('/outlook/api/delete-event', confirmedOutlook(['event_id' => 'event']))->assertConflict()->assertJsonPath('reason', 'recipient_unverified');
+    Http::assertNotSent(fn (Request $request): bool => $request->method() !== 'GET');
+    expect(DB::table('action_receipts')->count())->toBe(0);
 });

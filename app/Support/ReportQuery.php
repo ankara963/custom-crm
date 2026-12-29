@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Broker;
+use App\Models\Invoice;
 use App\Models\Lead;
 use App\Models\Service;
 use App\Models\User;
@@ -35,7 +36,9 @@ final readonly class ReportQuery
         $records = [];
         $missing = false;
         $allocationReview = false;
-        foreach ($this->inquiries($filters) as $lead) {
+        $countedContacts = [];
+        $qaLead = $query['scope'] === 'walkthrough' ? null : $this->qaLeadId();
+        foreach ($this->inquiries($filters, $qaLead) as $lead) {
             $dimension = $this->dimension($lead, $filters);
             if (! $dimension) {
                 continue;
@@ -57,13 +60,23 @@ final readonly class ReportQuery
 
                     continue;
                 }
+                // A customer may have several inquiries and belong to more than one service.
+                $alreadyCounted = false;
+                if ($measure === 'do_not_contact') {
+                    $contactId = $fact['id'];
+                    if (isset($countedContacts[$contactId][$key])) {
+                        continue;
+                    }
+                    $alreadyCounted = isset($countedContacts[$contactId]);
+                    $countedContacts[$contactId][$key] = true;
+                }
                 if (isset($groups[$key]['values'][$measure])) {
                     $groups[$key]['values'][$measure] += $fact['value'];
                 }
-                if (isset($totals[$measure])) {
+                if (! $alreadyCounted && isset($totals[$measure])) {
                     $totals[$measure] += $fact['value'];
                 }
-                if ($measure === $metric && (! isset($query['group']) || $query['group'] === (string) $key)) {
+                if ($measure === $metric && (isset($query['group']) ? $query['group'] === (string) $key : ! $alreadyCounted)) {
                     $records[] = $fact + $context + ['lead_id' => $lead->id, 'name' => $lead->name];
                 }
             }
@@ -102,6 +115,7 @@ final readonly class ReportQuery
 
         return [
             'filters' => $base, 'period' => $filters->period(), 'title' => ReportFilters::VIEWS[$view],
+            'has_qa_sale' => $qaLead !== null,
             'grouping' => match ($view) {
                 'broker' => 'Broker at close', 'service' => 'Service at close', 'collections' => 'Customer', default => 'Current service',
             },
@@ -126,6 +140,11 @@ final readonly class ReportQuery
             if ($snapshot) {
                 $columns['active'] = $column('Non-parked inquiries', 'inquiry', 'Includes converted and completed work. Each inquiry counts once.');
                 $columns['parked'] = $column('Parked', 'inquiry', 'Paused inquiries at the current demo time, excluded from stage totals.');
+                $columns['open_deals'] = $column('Open deals', 'deal', 'Active jobs before acceptance, including reopened jobs awaiting a new quote.');
+                $columns['open'] = $column('Open pipeline', 'cents', 'Current quotes given on active, unaccepted jobs. Excludes paused work and customers who requested no contact.');
+                $columns['lost'] = $column('Lost value', 'cents', 'Current quotes on declined jobs. This value is excluded from booked sales.');
+                $columns['deferred'] = $column('Deferred value', 'cents', 'Current quotes on postponed jobs until their follow-up is due.');
+                $columns['do_not_contact'] = $column('Do not contact', 'contact', 'Distinct customers with a contact restriction. Each counts once per service and once in the grand total.');
             } else {
                 $columns['entries'] = $column('Entries', 'entry', 'Each inquiry counts once per stage entered. Conversion alone adds no entry.');
             }
@@ -149,16 +168,38 @@ final readonly class ReportQuery
         return $measures;
     }
 
-    private function inquiries(ReportFilters $filters): iterable
+    private function qaLeadId(): ?int
+    {
+        // Verify immutable evidence strictly even on a case-insensitive MySQL connection.
+        $invoice = Invoice::where('number', 'SAMPLE-0001')->first(['id', 'deal_id', 'number', 'customer_name']);
+        if ($invoice?->number !== 'SAMPLE-0001' || $invoice->customer_name !== 'QA Riley Demo') {
+            return null;
+        }
+        $reference = 'QA-QUARTZ71-DEP';
+        if (! $invoice->receipts()->where('reference', $reference)->pluck('reference')->containsStrict($reference)) {
+            return null;
+        }
+
+        return $invoice->deal()->whereHas('lead')->value('lead_id');
+    }
+
+    private function inquiries(ReportFilters $filters, ?int $qaLead): iterable
     {
         $query = Lead::query()->orderBy('id')
+            ->when($filters->query['scope'] === 'exclude_qa' && $qaLead, fn ($q) => $q->whereKeyNot($qaLead))
             ->when($filters->query['scope'] === 'walkthrough', fn ($q) => $q->whereIn('walkthrough_key', ['maya', 'eli', 'jo', 'rae']));
         if ($filters->workload()) {
-            $query->with(['broker:id,name', 'service:id,name', 'deal:id,lead_id,service_id', 'deal.service:id,name']);
+            $query->with(['broker:id,name', 'service:id,name', 'deal.service:id,name']);
             if ($filters->query['view'] === 'entries') {
-                $query->with(['events' => fn ($events) => $events->select(['id', 'lead_id', 'type', 'occurred_at'])
+                $query->with(['deal:id,lead_id,service_id', 'events' => fn ($events) => $events->select(['id', 'lead_id', 'type', 'occurred_at'])
                     ->whereIn('type', array_keys(self::STAGES))->where('occurred_at', '>=', $filters->start)
                     ->where('occurred_at', '<', $filters->until)->orderBy('occurred_at')->orderBy('id')]);
+            } else {
+                $query->with([
+                    'contact:id,name,do_not_contact_at',
+                    'deal:id,name,lead_id,contact_id,service_id,current_quote_id,accepted_quote_id,follow_up_status,follow_up_at',
+                    'deal.currentQuote:id,deal_id,status,amount_cents,declined_at',
+                ]);
             }
         } else {
             $query->whereIn('stage', ['Closed', 'Completed'])->with([
@@ -193,6 +234,29 @@ final readonly class ReportQuery
         return [$key ?? 'unassigned', $label, ['broker' => $referral, 'service' => $serviceName]];
     }
 
+    /** @return \Generator<string, array> Count reopened jobs even while they await a replacement quote. */
+    private function opportunities(Lead $lead, string $today): \Generator
+    {
+        $deal = $lead->deal;
+        if (! $deal || ! DealStages::canQuote($lead) || $deal->accepted_quote_id || ! $lead->contact || $deal->contact_id !== $lead->contact_id) {
+            return;
+        }
+        $metric = match ($deal->follow_up_status) {
+            'declined' => 'lost',
+            'postponed' => 'deferred',
+            'active' => SalesOutreach::blocked($lead) ? null : 'open',
+            default => null,
+        };
+        $job = ['id' => $deal->id, 'url' => '/deals/'.$deal->id, 'date' => $today, 'reference' => $deal->name];
+        if ($metric === 'open') {
+            yield 'open_deals' => $job + ['value' => 1];
+        }
+        $quote = $deal->currentQuote;
+        if ($metric && $quote?->status === 'given' && $quote->deal_id === $deal->id && ($metric === 'lost' || ! $quote->declined_at)) {
+            yield $metric => $job + ['value' => $quote->amount_cents];
+        }
+    }
+
     /** @return \Generator<string, array|null> A null contribution flags missing financial evidence. */
     private function facts(Lead $lead, ReportFilters $filters): \Generator
     {
@@ -200,12 +264,21 @@ final readonly class ReportQuery
         $inquiry = ['id' => $lead->id, 'value' => 1, 'url' => '/leads/'.$lead->id];
         if ($view === 'pipeline') {
             $item = $inquiry + ['date' => $filters->now->toDateString(), 'reference' => $lead->stage];
+            $restricted = $lead->contact?->do_not_contact_at;
+            if ($restricted) {
+                yield 'do_not_contact' => [
+                    'id' => $lead->contact_id, 'value' => 1, 'url' => '/contacts/'.$lead->contact_id,
+                    'name' => $lead->contact->name, 'date' => $restricted->toISOString(), 'reference' => 'Do not contact',
+                ];
+            }
             if ($lead->parked_at) {
                 yield 'parked' => $item;
-            } else {
-                yield array_search($lead->stage, self::STAGES, true) => $item;
-                yield 'active' => $item;
+
+                return;
             }
+            yield array_search($lead->stage, self::STAGES, true) => $item;
+            yield 'active' => $item;
+            yield from $this->opportunities($lead, $item['date']);
 
             return;
         }
@@ -224,6 +297,10 @@ final readonly class ReportQuery
         }
 
         $deal = $lead->deal;
+        // A later close cannot contribute a sale, invoice or receipt at this cutoff.
+        if ($deal?->closed_at?->gte($filters->until)) {
+            return;
+        }
         $invoice = $deal?->invoice;
         if (! $deal || $deal->billing_gap || ! $deal->closed_at || ! $deal->accepted_quote_id || ! $deal->contact ||
             ! $invoice || $invoice->contact_id !== $deal->contact_id || $invoice->quote_id !== $deal->accepted_quote_id ||
@@ -234,7 +311,7 @@ final readonly class ReportQuery
 
             return;
         }
-        $job = ['url' => '/deals/'.$deal->id, 'deal_id' => $deal->id, 'reference' => $deal->name];
+        $job = ['url' => '/deals/'.$deal->id, 'deal_id' => $deal->id, 'reference' => $deal->name, 'name' => $invoice->customer_name];
         if ($filters->includes($deal->closed_at)) {
             $sale = $job + ['id' => $deal->id, 'date' => $deal->closed_at->toISOString()];
             yield 'won' => $sale + ['value' => 1];
@@ -261,7 +338,7 @@ final readonly class ReportQuery
             yield 'allocation_review' => null;
         }
         $link = '/invoices/'.$invoice->id;
-        $base = ['invoice_id' => $invoice->id, 'number' => $invoice->number];
+        $base = ['invoice_id' => $invoice->id, 'number' => $invoice->number, 'name' => $invoice->customer_name];
         foreach ($summary['receipts'] as $receipt) {
             if ($receipt['received_on'] >= $filters->from) {
                 $payment = $base + ['id' => $receipt['id'], 'reference' => $receipt['reference'], 'date' => $receipt['received_on'], 'url' => $link.'#receipt-'.$receipt['id']];

@@ -14,7 +14,7 @@ class LeadMatches
     {
         $matches = $this->criteria($email, $phone);
         $contacts = Contact::query()->where($matches)
-            ->orderBy('name')->orderBy('id')->limit(10)->get(['id', 'name', 'email', 'phone']);
+            ->orderBy('name')->orderBy('id')->limit(10)->get(['id', 'name', 'email', 'phone', 'do_not_contact_at']);
         $leads = Lead::query()->where($matches)
             ->when($exclude, fn (Builder $query) => $query->whereKeyNot($exclude))
             ->with(['owner:id,name', 'broker:id,name'])

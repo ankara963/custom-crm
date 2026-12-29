@@ -8,6 +8,10 @@ import { money } from './QuoteVersions';
 export default function CommunicationPreviews({ lead, task, queue = false, cold = false, onLogged }) {
     const [mode, setMode] = useState(null);
     const [notice, setNotice] = useState('');
+    const blocked = lead.outreach?.blocked;
+    const reason = blocked
+        ? 'Outbound contact is paused. You can still log incoming calls and emails.'
+        : undefined;
     function open(value) {
         setNotice('');
         setMode(value);
@@ -20,11 +24,23 @@ export default function CommunicationPreviews({ lead, task, queue = false, cold 
     }
     return (
         <>
-            <button type="button" className="btn btn-ghost text-brand" onClick={() => open('call')}>
+            <button
+                type="button"
+                className="btn btn-ghost text-brand"
+                disabled={blocked}
+                title={reason}
+                onClick={() => open('call')}
+            >
                 {!queue && <PhoneCall size={15} />}Simulated call
             </button>
             {!queue && (
-                <button type="button" className="btn btn-ghost text-brand" onClick={() => open('email')}>
+                <button
+                    type="button"
+                    className="btn btn-ghost text-brand"
+                    disabled={blocked}
+                    title={reason}
+                    onClick={() => open('email')}
+                >
                     <MailOpen size={15} />
                     Simulate email
                 </button>
@@ -34,7 +50,7 @@ export default function CommunicationPreviews({ lead, task, queue = false, cold 
                     {notice}
                 </p>
             )}
-            {mode && (
+            {mode && !blocked && (
                 <PreviewPanel
                     {...{ mode, lead, task, queue, cold }}
                     close={() => setMode(null)}
@@ -481,6 +497,7 @@ function Call({
 }
 
 function Email({ context, post, field, fault, setDirty, dismiss, busy }) {
+    const { auth } = usePage().props;
     const { draft, preview_recipient: recipient, outreach } = context;
     const [data, setData] = useState({
         recipient,
@@ -535,6 +552,7 @@ function Email({ context, post, field, fault, setDirty, dismiss, busy }) {
     return (
         <form ref={root} onSubmit={save} noValidate>
             <div className="dialog-body">
+                <p className="text-[13px] font-medium">From {auth.user.name} · Simulated email</p>
                 <p className="text-[13px] wrap-anywhere text-muted">
                     {outreach.email
                         ? 'Current email · ' + outreach.email
@@ -586,9 +604,10 @@ function Email({ context, post, field, fault, setDirty, dismiss, busy }) {
                 {outgoing && (
                     <div className="rounded-lg border bg-canvas p-3 text-[13px] wrap-anywhere">
                         <p className="font-semibold">Incoming reply example</p>
-                        <p className="mt-1 line-clamp-2">
-                            {outgoing.recipient} · {outgoing.subject}
+                        <p className="mt-1">
+                            From Fictional customer ({outgoing.recipient}) · To {auth.user.name}
                         </p>
+                        <p className="mt-1 line-clamp-2">Re: {outgoing.subject}</p>
                         <button type="button" disabled={busy || edited} className="btn mt-3" onClick={reply}>
                             Simulate reply
                         </button>

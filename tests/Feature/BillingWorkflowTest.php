@@ -34,6 +34,27 @@ function pendingTerms(): Quote
     return $version;
 }
 
+it('S05 shows the same deposit and installment labels in the quote and invoice without changing ledger positions', function (): void {
+    $this->seed();
+    $this->actingAs(User::findOrFail(2));
+    $quote = pendingTerms();
+    $terms = ['Deposit', 'Installment 1', 'Installment 2', 'Installment 3'];
+    $this->get('/quotes/'.$quote->id.'/preview')->assertOk()->assertSeeInOrder($terms)->assertDontSee('Installment 4');
+
+    $payment = ['received_on' => '2027-01-15', 'reference' => 'Deposit'];
+    $this->postJson('/deals/3/receipts', billingCommand($quote->id) + $payment + ['amount' => '1000.01'])
+        ->assertUnprocessable()->assertJsonValidationErrors('amount');
+    $this->assertDatabaseMissing('invoices', ['deal_id' => 3]);
+    $id = $this->postJson('/deals/3/receipts', billingCommand($quote->id) + $payment + ['amount' => '250'])
+        ->assertOk()->json('invoice_id');
+    $invoice = $this->get('/invoices/'.$id)->assertOk()->inertiaProps('invoice');
+    expect(array_column($invoice['dues'], 'position'))->toBe([1, 2, 3, 4])
+        ->and($invoice['receipts'][0]['allocations'])->toBe([['position' => 1, 'amount_cents' => 25000]])
+        ->and($invoice['next_due'])->toBe(['due_date' => '2027-02-15', 'balance_cents' => 25000, 'overdue' => false]);
+    $this->get('/invoices/'.$id.'/pdf?generation='.DemoState::sole()->generation)->assertOk()
+        ->assertSeeInOrder($terms)->assertDontSee('Installment 4');
+});
+
 it('08.A books a signature once before payments and rejects conflicting evidence without losing the original', function (): void {
     $this->seed();
     $this->actingAs(User::findOrFail(2));

@@ -80,13 +80,22 @@ export async function previews(page, session, demo) {
     expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await inside('Simulate send').click();
     await expect(dialog).toContainText('No message left the application.');
+    const fromCustomer = 'From Fictional customer (jo@example.test) · To Sam';
+    const toCustomer = 'From Sam · To Fictional customer (jo@example.test)';
+    await expect(dialog).toContainText(fromCustomer);
     await inside('Simulate reply').click();
     await expect(dialog).toContainText('Simulated incoming reply recorded.');
     await inside('Close preview').click();
     await page.reload();
     const log = page.locator('#interactions');
-    await expect(log).toContainText('Simulated reply');
-    await expect(log).toContainText('Simulated send');
+    const incoming = log.getByRole('article').filter({ hasText: 'Simulated reply' });
+    await expect(incoming).toContainText(fromCustomer);
+    await expect(incoming).toContainText('Simulated and recorded by Sam');
+    await expect(incoming).not.toContainText('Performed by');
+    await expect(log.getByRole('article').filter({ hasText: 'Simulated send' })).toContainText(toCustomer);
+    await expect(page.getByText('Last interaction', { exact: true }).locator('..')).toContainText(
+        fromCustomer,
+    );
     expect(
         demo.query(
             "select count(*) from interactions where direction='outbound' and kind='email' and origin='simulated'",
@@ -106,9 +115,31 @@ export async function previews(page, session, demo) {
     const activity = page.locator('main summary');
     await origin.selectOption('Simulated');
     await expect(activity).toHaveCount(3);
+    const reply = activity.filter({ hasText: 'Simulated reply' });
+    await expect(reply).toContainText(fromCustomer);
+    await expect(reply).toContainText('Simulated and recorded by Sam');
+    await expect(reply.locator('time')).toContainText('Jan 15, 2027');
+    await expect(reply).not.toContainText('Performed by');
+    await expect(activity.filter({ hasText: 'Simulated send' })).toContainText(toCustomer);
+    await reply.scrollIntoViewIfNeeded();
+    await shot(page, 'staging-email-history');
     await expect(activity.filter({ hasText: 'No answer' })).toContainText('Next call Jan 16');
     await origin.selectOption('Manual');
     await expect(activity).toHaveCount(1);
     await expect(activity).toContainText('Review before a real conversation');
+    await button('Info').click();
+    await button('Log past email').click();
+    await field('Direction').selectOption('inbound');
+    await field('To (staff)').selectOption('1');
+    await field('Subject').fill('Customer availability');
+    await field('Outcome').fill('Confirmed');
+    await inside('Save').click();
+    await expect(dialog).toHaveCount(0);
+    await page.goto('/contacts/3');
+    await button('Timeline').click();
+    const manual = activity.filter({ hasText: 'Customer availability' });
+    await expect(manual).toContainText('From Jo Park · To Alex');
+    await expect(manual).toContainText('Manual log · Recorded by Sam');
+    await expect(manual.locator('time')).toContainText('Jan 15, 2027');
     expect(outbound).toEqual([]);
 }

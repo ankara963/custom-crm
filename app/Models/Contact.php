@@ -17,6 +17,11 @@ class Contact extends Model
 
     protected $attributes = ['version' => 1];
 
+    protected function casts(): array
+    {
+        return ['do_not_contact_at' => 'immutable_datetime', 'version' => 'integer'];
+    }
+
     public function owner(): BelongsTo
     {
         return $this->belongsTo(User::class, 'owner_id');

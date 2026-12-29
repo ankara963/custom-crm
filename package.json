@@ -4,6 +4,8 @@
     "type": "module",
     "scripts": {
         "build": "vite build",
+        "build:server": "vite build && php artisan invoices:check-pdf --no-interaction",
+        "check:invoice": "node tests/Browser/check-invoice.mjs",
         "dev": "vite",
         "test:browser": "playwright test"
     },

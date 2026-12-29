@@ -20,7 +20,8 @@ final class DealStages
     {
         $lead = $deal->lead;
         $billing = $deal->billing;
-        $active = $lead->converted_at && ! $lead->parked_at;
+        $salesBlocked = $deal->follow_up_status !== 'active' || $deal->contact->do_not_contact_at;
+        $active = $lead->converted_at && ! $lead->parked_at && (! $salesBlocked || $lead->stage === 'Closed');
         $actions = match (true) {
             ! $active => [],
             $lead->stage === 'New lead' => ['Pending'],
@@ -33,7 +34,7 @@ final class DealStages
         $deal->setAttribute('actions', $actions);
         $deal->setAttribute('needs_review', $active && $lead->stage === 'Pending' && ! $lead->nextTask);
         $deal->setAttribute('calls_stopped', isset($lastCall->changes['Stop attempts']));
-        if (! self::canQuote($lead) || $deal->accepted_quote_id) {
+        if (! $active || ! self::canQuote($lead) || $deal->accepted_quote_id) {
             $deal->setRelation('draft', null);
         }
     }
@@ -48,6 +49,7 @@ final class DealStages
     public static function assertCanRequest(Lead $lead, string $target): void
     {
         self::assertCanQuote($lead);
+        SalesOutreach::ensureAllowed($lead);
         if ($lead->stage !== 'New lead' || $target !== 'Pending') {
             throw ValidationException::withMessages(['stage' => 'Use a signed agreement or payment to close a Pending deal. Confirm completion separately on Closed work.']);
         }

@@ -10,7 +10,9 @@ use App\Support\OutlookActions;
 use App\Support\OutlookException;
 use App\Support\OutlookForwarder;
 use App\Support\OutlookGateway;
+use App\Support\OutlookHistory;
 use App\Support\Outreach;
+use App\Support\SalesOutreach;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -20,11 +22,12 @@ final class OutlookController extends Controller
 {
     private const PRIVATE_HEADERS = ['Cache-Control' => 'private, no-store'];
 
-    public function index(Request $request): Response
+    public function index(Request $request, OutlookHistory $history): Response
     {
         $options = $request->validate([
             'lead' => ['nullable', 'integer', 'min:1', 'prohibits:contact'],
             'contact' => ['nullable', 'integer', 'min:1'],
+            'reply' => ['nullable', 'integer', 'min:1', 'prohibits:lead,contact,tab'],
             'tab' => ['nullable', 'in:mail,calendar'],
         ]);
 
@@ -33,9 +36,19 @@ final class OutlookController extends Controller
             isset($options['contact']) => Outreach::for(Contact::findOrFail($options['contact'])),
             default => null,
         };
+        if ($outreach && ! $outreach['blocked'] && $outreach['email'] && SalesOutreach::blockedRecipient($outreach['email'])) {
+            $outreach['blocked'] = true;
+        }
+
+        try {
+            $reply = isset($options['reply']) ? $history->replyTarget((int) $options['reply']) : null;
+        } catch (OutlookException $error) {
+            return redirect()->route('outlook.index')->with('error', $error->getMessage());
+        }
 
         return Inertia::render('Outlook', [
-            'recipient' => $outreach['email'] ?? null,
+            'reply' => $reply,
+            'recipient' => ($outreach['blocked'] ?? false) ? null : ($outreach['email'] ?? null),
             'outreach' => $outreach,
             'tab' => $options['tab'] ?? 'mail',
         ])->toResponse($request)->header('Cache-Control', 'private, no-store');
@@ -46,7 +59,8 @@ final class OutlookController extends Controller
         string $operation,
         OutlookForwarder $forwarder,
         OutlookGateway $gateway,
-        OutlookActions $actions
+        OutlookActions $actions,
+        OutlookHistory $history
     ): JsonResponse {
         $fields = $request->validated();
         try {
@@ -67,7 +81,9 @@ final class OutlookController extends Controller
                 if ($request->session()->get('outlook_verified') !== $this->connection()) {
                     throw new OutlookException(409, 'check_required', 'Reopen Outlook to verify the current mailbox before making changes.');
                 }
-                $result = $actions->run($request->user(), $operation, $fields);
+                $result = $operation === 'sync'
+                    ? ['data' => $history->sync($gateway), 'status' => 200, 'cursor' => null]
+                    : $actions->run($request->user(), $operation, $fields);
             }
 
             return response()->json($result, 200, self::PRIVATE_HEADERS);
@@ -83,7 +99,7 @@ final class OutlookController extends Controller
     private function connection(): string
     {
         return hash_hmac('sha256', json_encode([
-            config('services.outlook.url'), config('services.outlook.key'), DemoState::sole()->generation,
+            config('services.outlook.url'), config('services.outlook.key'), config('services.outlook.mailbox'), DemoState::sole()->generation,
         ], JSON_THROW_ON_ERROR), config('app.key'));
     }
 }

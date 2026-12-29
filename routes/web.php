@@ -5,6 +5,7 @@ use App\Http\Controllers\DemoResetController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\LeadController;
 use App\Http\Controllers\LeadListController;
+use App\Http\Controllers\LiveCallController;
 use App\Http\Controllers\PersonalViewController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SearchController;
@@ -12,7 +13,11 @@ use App\Http\Controllers\SessionController;
 use App\Http\Controllers\WorkspaceController;
 use App\Http\Middleware\ActiveStaff;
 use App\Http\Middleware\CurrentGeneration;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
+
+Route::post('/webhooks/calls', [LiveCallController::class, 'webhook'])
+    ->withoutMiddleware(PreventRequestForgery::class)->middleware('throttle:120,1')->name('calls.webhook');
 
 Route::middleware('guest')->group(function (): void {
     Route::get('/login', [SessionController::class, 'create'])->name('login');

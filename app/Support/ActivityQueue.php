@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Lead;
+use App\Models\LiveCall;
 use App\Models\Task;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -55,6 +56,8 @@ final class ActivityQueue
     public static function coldCalls(): Builder
     {
         return Lead::query()->whereNull('converted_at')->whereNull('parked_at')->where(Outreach::withPhone(...))
+            ->where(SalesOutreach::allowed(...))
+            ->whereNotIn('leads.id', LiveCall::current()->select('lead_id')->whereNotNull('ended_at'))
             ->whereDoesntHave('interactions', fn (Builder $query) => $query->where('kind', 'call'))
             ->whereDoesntHave('tasks', fn (Builder $query) => $query->where('kind', 'call')->where('state', 'open'));
     }
@@ -68,9 +71,17 @@ final class ActivityQueue
 
         $query = Task::query()->where('state', 'open')
             ->whereHas('lead', fn (Builder $leads) => $leads->whereNull('parked_at'))
+            ->where(fn (Builder $tasks) => $tasks->where('kind', '!=', 'call')
+                ->orWhereHas('lead', fn (Builder $leads) => $leads->where(Outreach::withPhone(...))))
             ->when($this->staff, fn (Builder $query, int $id) => $query->where('assignee_id', $id));
-        if ($this->view !== 'overdue') {
-            $query->where('kind', $this->view === 'followups' ? 'call' : 'task');
+        $internal = fn (Builder $tasks) => $tasks->where('kind', 'task')->where('sales_follow_up', false);
+        if ($this->view === 'followups') {
+            $query->where(fn (Builder $tasks) => $tasks->where('kind', 'call')->orWhere('sales_follow_up', true))
+                ->whereHas('lead', SalesOutreach::allowed(...));
+        } elseif ($this->view === 'overdue') {
+            $query->where(fn (Builder $tasks) => $tasks->where($internal)->orWhereHas('lead', SalesOutreach::allowed(...)));
+        } else {
+            $query->where($internal);
         }
 
         return match ($this->due) {

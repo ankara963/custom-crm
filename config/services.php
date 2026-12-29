@@ -25,6 +25,7 @@ return [
     'outlook' => [
         'url' => env('OUTLOOK_FORWARDER_BASE_URL'),
         'key' => env('OUTLOOK_FORWARDER_API_KEY'),
+        'mailbox' => env('OUTLOOK_MAILBOX_ID'),
     ],
 
     'ses' => [

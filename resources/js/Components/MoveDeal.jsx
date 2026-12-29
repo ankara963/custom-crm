@@ -1,16 +1,22 @@
 import { useBilling } from './BillingActions';
 import { requestKey } from '@/Components/LeadForm';
 import { Link, useForm, usePage } from '@inertiajs/react';
-import { ArrowRightLeft } from 'lucide-react';
+import { ArrowRightLeft, CalendarPlus } from 'lucide-react';
 import { useState } from 'react';
 import { Dialog, FormErrors } from '@/Components/Common';
 
-export function DealReview({ deal }) {
+export function DealReview({ deal, onSchedule }) {
     if (!deal?.needs_review && !deal?.calls_stopped) return null;
     return (
         <div className="space-y-1 text-xs font-medium text-amber-900">
             {deal.needs_review && <p>Needs review · No next action</p>}
             {deal.calls_stopped && <p>Call attempts stopped</p>}
+            {deal.needs_review && (
+                <button type="button" className="btn text-brand" onClick={onSchedule}>
+                    <CalendarPlus size={15} />
+                    Schedule
+                </button>
+            )}
         </div>
     );
 }

@@ -19,7 +19,7 @@ class ContactController extends Controller
     {
         $q = Str::lower(Str::limit(trim($request->string('q', '', true)->value()), 120, ''));
         $owner = $request->integer('owner', strict: true);
-        $contacts = Contact::select('id', 'name', 'company', 'email', 'phone', 'owner_id')
+        $contacts = Contact::select('id', 'name', 'company', 'email', 'phone', 'owner_id', 'do_not_contact_at')
             ->with('owner:id,name')
             ->withCount(['leads', 'leads as deals_count' => fn (Builder $leads) => $leads->whereHas('deal')])
             ->when($owner, fn (Builder $query) => $query->where('owner_id', $owner))

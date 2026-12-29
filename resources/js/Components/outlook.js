@@ -13,7 +13,7 @@ const reads = new Set([
 
 export async function outlook(operation, params = {}, { signal } = {}) {
     const get = reads.has(operation);
-    const write = !get && operation !== 'availability';
+    const write = !get && !['availability', 'sync'].includes(operation);
     const options = {
         method: get ? 'GET' : 'POST',
         signal,

@@ -1,4 +1,4 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     CalendarRange,
     PauseCircle,
@@ -12,10 +12,16 @@ import {
     PhoneForwarded,
 } from 'lucide-react';
 import { Management } from '@/Components/ReportTable';
+import DirectoryNotice from '@/Components/DirectoryNotice';
 import ReferralTable from '@/Components/ReferralTable';
 
 export default function Home({ hour, counts, recent, work, management }) {
-    const { auth, today } = usePage().props;
+    const {
+        url,
+        props: { auth, today },
+    } = usePage();
+    const params = new URL(url, location.origin).searchParams;
+    const referrals = params.get('recent') === 'broker';
     const date = new Date(today + 'T00:00:00Z').toLocaleDateString('en-US', {
         dateStyle: 'full',
         timeZone: 'UTC',
@@ -44,6 +50,7 @@ export default function Home({ hour, counts, recent, work, management }) {
                     </h1>
                 </div>
             </div>
+            <DirectoryNotice home />
             <Management report={management} />
             <section
                 aria-label="My work"
@@ -74,14 +81,25 @@ export default function Home({ hour, counts, recent, work, management }) {
             <div className="mt-5 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_250px]">
                 <section className="panel min-w-0">
                     <header className="flex flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-5">
-                        <h2 className="text-[16px] font-semibold tracking-tight">
-                            Recently updated referrals
-                        </h2>
+                        <h2 className="mr-auto text-base font-semibold tracking-tight">Recent work</h2>
+                        <select
+                            aria-label="Recent work source"
+                            className="field w-auto text-[13px]"
+                            value={referrals ? 'broker' : 'all'}
+                            onChange={(event) => {
+                                if (event.target.value === 'broker') params.set('recent', 'broker');
+                                else params.delete('recent');
+                                router.get('/', Object.fromEntries(params), { preserveScroll: true });
+                            }}
+                        >
+                            <option value="all">All sources</option>
+                            <option value="broker">Broker referrals</option>
+                        </select>
                         <Link
-                            href="/leads?view=all&source=broker"
+                            href={referrals ? '/leads?view=all&source=broker' : '/leads?view=all'}
                             className="inline-flex items-center gap-1.5 text-[13px] font-medium text-brand hover:underline"
                         >
-                            View all referrals
+                            {referrals ? 'View all referrals' : 'View all leads'}
                             <ArrowRight size={15} />
                         </Link>
                     </header>

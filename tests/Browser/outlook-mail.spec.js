@@ -3,14 +3,16 @@ import { test, shot } from './fixtures';
 
 const recipient = (address, name) => ({ emailAddress: { address, name } });
 
-async function openMailbox(page, session) {
+async function openMailbox(page, session, linked = false) {
     const writes = [];
     const inbox = [
         {
             id: 'mail+1/=',
             parentFolderId: 'inbox',
-            from: recipient('nora@example.test', 'Nora Diaz'),
-            replyTo: [recipient('office@example.test')],
+            from: linked
+                ? recipient('jo@example.test', 'Jo Park')
+                : recipient('nora@example.test', 'Nora Diaz'),
+            replyTo: linked ? [] : [recipient('office@example.test')],
             toRecipients: [recipient('team@example.test')],
             subject: 'Thursday appointment',
             receivedDateTime: '2027-01-15T16:45:00Z',
@@ -77,6 +79,10 @@ async function openMailbox(page, session) {
         }
 
         const body = request.postDataJSON();
+        if (operation === 'sync') {
+            expect(body).toEqual({});
+            return ok({ sent: 1, received: 1 });
+        }
         writes.push({ operation, ...body });
         if (operation === 'draft' || operation === 'update-draft') {
             draft = {
@@ -117,6 +123,39 @@ async function openMailbox(page, session) {
         field: (name) => dialog.getByLabel(name, { exact: true }),
     };
 }
+
+test('Outlook · sync linked history without sending a message', async ({ page, session }) => {
+    const { writes, button } = await openMailbox(page, session);
+    await button('Sync history').click();
+    await expect(
+        page.getByText('History updated. Confirmed 1 sent message and linked 1 reply.'),
+    ).toBeVisible();
+    await expect(button('Sync history')).toBeEnabled();
+    expect(writes).toEqual([]);
+});
+
+test('Outlook · open a linked customer reply from the deal timeline and review before sending', async ({
+    page,
+    session,
+    demo,
+}) => {
+    demo.seedOutlook();
+    const { writes, dialog, button, inside, field } = await openMailbox(page, session, true);
+    await page.goto('/deals/3');
+    await button('Timeline').click();
+    const event = page.locator('main summary').filter({ hasText: 'Outlook' });
+    await expect(event).toHaveCount(1);
+    await expect(event).toContainText('Jo Park');
+    await expect(event).toContainText('Received');
+    const reply = page.getByRole('link', { name: 'Reply in Outlook' });
+    if (!(await reply.isVisible())) await event.click();
+    await reply.click();
+    await expect(dialog).toContainText('jo@example.test');
+    await field('Message').fill('Thanks for your response.');
+    await inside('Send').click();
+    await expect(inside('Confirm send')).toBeVisible();
+    expect(writes).toEqual([]);
+});
 
 test('Outlook · open folder pages safely and confirm replies, forwards, moves and deletions', async ({
     page,

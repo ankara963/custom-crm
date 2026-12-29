@@ -78,7 +78,7 @@ class SearchController extends Controller
         }
 
         return $query->whereIn('deal_id', $jobs->select('id'))->latest('id')->limit(4)
-            ->get(['id', 'deal_id', 'version', 'status'])
+            ->get(['id', 'deal_id', 'version', 'status', 'declined_at'])
             ->map(fn (Quote $quote) => [
                 'id' => $quote->id, 'name' => "Quote #{$quote->id} · Version {$quote->version}",
                 'version' => $quote->version, 'display_state' => QuoteView::state($quote),

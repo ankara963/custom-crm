@@ -81,6 +81,8 @@ it('excludes parked work and missing numbers and filters by caller independently
         'version' => Lead::findOrFail(4)->version,
     ])->assertSessionHasNoErrors();
     $open = new ActivityQueue('followups', 2);
+    expect($open->query()->whereKey($call->id)->exists())->toBeFalse();
+    Lead::findOrFail(4)->update(['phone' => '202-555-0196']);
     expect($open->query()->whereKey($call->id)->exists())->toBeTrue();
     Lead::whereKey(4)->update(['parked_at' => now()]);
     expect($open->query()->whereKey($call->id)->exists())->toBeFalse();

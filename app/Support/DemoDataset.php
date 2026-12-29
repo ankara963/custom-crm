@@ -3,6 +3,8 @@
 namespace App\Support;
 
 use App\Models\Broker;
+use App\Models\ClientDocument;
+use App\Models\ClientFileEvent;
 use App\Models\Contact;
 use App\Models\Deal;
 use App\Models\DemoState;
@@ -18,6 +20,7 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -106,6 +109,14 @@ final class DemoDataset
                 throw new RuntimeException('Demo marker missing. No data was reset.');
             }
             $state->update(['generation' => Str::uuid()->toString()]);
+            if (Schema::hasTable('client_documents')) {
+                $keys = ClientDocument::pluck('storage_key')->all();
+                ClientFileEvent::query()->delete();
+                ClientDocument::query()->delete();
+                if ($keys) {
+                    DB::afterCommit(fn () => Storage::disk('client-documents')->delete($keys));
+                }
+            }
             DB::table('action_receipts')->where('is_demo', true)->delete();
             foreach (['demo_calls', 'email_drafts', 'sample_files', 'allocations', 'receipts', 'invoice_dues', 'signatures', 'invoices', 'invoice_counters'] as $table) {
                 DB::table($table)->where('is_demo', true)->delete();

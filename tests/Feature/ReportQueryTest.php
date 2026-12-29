@@ -87,7 +87,7 @@ it('11.A and 11.B reconciles each January total to the four people through the f
             expect(array_sum(array_column($detail['records'], 'value')))->toBe($report['totals'][$metric]);
         }
         $current = reportData(['scope' => 'walkthrough', 'view' => 'pipeline']);
-        expect(array_values($current['totals']))->toBe([...$pipeline, array_sum($pipeline), 0]);
+        expect(array_values($current['totals']))->toBe([...$pipeline, array_sum($pipeline), 0, 1, 60000, 0, 0, 0]);
     };
     $check([1, 100000, 35000, 65000, 15000, 0], [1, 1, 1, 1], [2], [2, 3], [2], []);
     $deal = giveReportQuote();
@@ -195,7 +195,7 @@ it('treats outstanding as a cutoff, applies Monday presets and excludes parked i
     expect($empty['rows'])->toBe([])->and($empty['totals']['booked'])->toBe(0);
     $this->post('/leads/4/park', reportAction() + ['version' => 1, 'confirmed' => true, 'park_reason' => 'Rehearsal pause'])->assertSessionHasNoErrors();
     $work = reportData(['view' => 'pipeline', 'scope' => 'walkthrough', 'metric' => 'parked']);
-    expect(array_values($work['totals']))->toBe([0, 1, 1, 1, 3, 1]);
+    expect(array_values($work['totals']))->toBe([0, 1, 1, 1, 3, 1, 1, 60000, 0, 0, 0]);
     expect(array_column($work['detail']['records'], 'id'))->toBe([4]);
     $all = reportData(['view' => 'pipeline', 'scope' => 'all', 'metric' => 'active', 'page' => 2]);
     expect($all['pages'])->toBe(2)->and($all['count'])->toBe($all['totals']['active']);
@@ -243,13 +243,43 @@ it('flags unavailable historical evidence separately and omits private data and 
     expect(reportData(['metric' => 'cash'])['detail']['records'])->toBeEmpty();
 });
 
+it('keeps a later billing gap out of earlier totals and drilldowns through the local cutoff', function (): void {
+    config(['leviosa.now' => '2027-02-01 00:00:00']);
+    $january = ['range' => 'custom', 'from' => '2027-01-01', 'to' => '2027-01-31'];
+    $this->postJson('/deals/3/signature', reportAction() + [
+        'quote_id' => 3, 'occurred_at' => '2027-02-01T00:00', 'reference' => 'February agreement',
+    ])->assertOk();
+    Deal::findOrFail(3)->update(['billing_gap' => 'Review February evidence']);
+
+    foreach (['broker' => 'booked', 'service' => 'cash', 'collections' => 'outstanding'] as $view => $metric) {
+        $report = reportData($january + compact('view', 'metric'));
+        expect($report['missing'])->toBeFalse()
+            ->and($report['totals'])->toMatchArray(['cash' => 35000, 'outstanding' => 65000])
+            ->and(array_sum(array_column($report['detail']['records'], 'value')))->toBe($report['totals'][$metric]);
+    }
+    expect(reportData()['totals']['booked'])->toBeNull();
+});
+
+it('identifies the invoiced customer in sale and payment details after inquiry and customer edits', function (): void {
+    $deal = Deal::findOrFail(2);
+    $deal->lead->update(['name' => 'New intake name', 'owner_id' => 2]);
+    $deal->contact->update(['name' => 'Current customer name']);
+
+    foreach (['broker' => 'booked', 'service' => 'cash', 'collections' => 'outstanding'] as $view => $metric) {
+        $detail = reportData(compact('view', 'metric'))['detail'];
+        expect(array_unique(array_column($detail['records'], 'name')))->toBe(['Eli Reed'])
+            ->and(array_unique(array_column($detail['records'], 'lead_id')))->toBe([2]);
+    }
+    expect(reportData(['view' => 'collections'])['rows'][0]['name'])->toBe('Current customer name');
+});
+
 it('11 verifies every nonzero baseline row and grand total against the exact source IDs behind it', function (): void {
     $sales = ['won' => [2], 'booked' => [2], 'cash' => [2, 3], 'outstanding' => [2], 'overdue' => [2]];
     $examples = [
         'broker' => ['4' => $sales], 'service' => ['2' => $sales],
         'collections' => ['2' => ['receipts' => [2, 3], 'cash' => [2, 3], 'outstanding' => [2], 'overdue' => [2]]],
         'pipeline' => [
-            '1' => ['pending' => [3], 'active' => [3]], '2' => ['closed' => [2], 'active' => [2]],
+            '1' => ['pending' => [3], 'active' => [3], 'open_deals' => [3], 'open' => [3]], '2' => ['closed' => [2], 'active' => [2]],
             '3' => ['completed' => [1], 'active' => [1]], '4' => ['created' => [4], 'active' => [4]],
         ],
         'entries' => [
@@ -336,4 +366,56 @@ it('keeps the summary page separate from detail pagination and preserves its gro
     expect($detail['filters'])->toEqual($base);
     expect($detail['page'])->toBe(1);
     expect($detail['detail']['group'])->toBe('Nissi');
+});
+
+it('separates current open, deferred and lost quotes without changing stage history or revenue', function (): void {
+    $params = ['view' => 'pipeline'];
+    $lost = giveReportQuote();
+    $deferred = giveReportQuote(direct: true);
+    $report = reportData();
+    $entries = reportData(['view' => 'entries']);
+    $this->post('/deals/'.$lost->id.'/follow-up', reportAction() + [
+        'action' => 'decline', 'reason' => 'Price', 'version' => $lost->version, 'quote_id' => $lost->current_quote_id,
+    ])->assertSessionHasNoErrors();
+    $this->post('/deals/'.$deferred->id.'/follow-up', reportAction() + [
+        'action' => 'postpone', 'due_at' => '2027-01-16T10:00', 'assignee_id' => $this->sam->id,
+        'version' => $deferred->version, 'quote_id' => $deferred->current_quote_id,
+    ])->assertSessionHasNoErrors();
+    Quote::factory()->for($lost)->create(['version' => 2, 'amount_cents' => 100000]);
+
+    $current = reportData($params);
+    expect($current['totals'])->toMatchArray(['open' => 60000, 'lost' => 120000, 'deferred' => 80000, 'do_not_contact' => 0]);
+    foreach (['open' => 3, 'lost' => $lost->id, 'deferred' => $deferred->id] as $metric => $job) {
+        $detail = reportData($params + ['metric' => $metric])['detail'];
+        expect(array_column($detail['records'], 'url'))->toBe(['/deals/'.$job])
+            ->and($detail['records'][0]['value'])->toBe($current['totals'][$metric]);
+    }
+    expect(reportData())->toBe($report)->and(reportData(['view' => 'entries']))->toBe($entries);
+    config(['leviosa.now' => '2027-01-16 10:00:00']);
+    expect(reportData($params)['totals'])->toMatchArray(['open_deals' => 2, 'open' => 140000, 'deferred' => 0, 'lost' => 120000]);
+    $this->post('/deals/'.$lost->id.'/follow-up', reportAction() + [
+        'action' => 'resume', 'version' => $lost->refresh()->version, 'quote_id' => $lost->current_quote_id,
+    ])->assertSessionHasNoErrors();
+    $reopened = reportData($params + ['metric' => 'open_deals']);
+    expect($reopened['totals'])->toMatchArray(['open_deals' => 3, 'open' => 140000, 'lost' => 0])
+        ->and(array_column($reopened['detail']['records'], 'id'))->toContain($lost->id);
+});
+
+it('counts a restricted customer once across multiple inquiries and services and keeps their booked work', function (): void {
+    $first = giveReportQuote();
+    $second = giveReportQuote();
+    $sales = reportData(['range' => 'custom', 'from' => '2026-12-01', 'to' => '2027-01-15']);
+    $params = ['view' => 'pipeline'];
+    expect(reportData($params)['totals']['open'])->toBe(300000);
+    $this->post('/contacts/'.$first->contact_id.'/preference', reportAction() + [
+        'action' => 'restrict', 'version' => $first->contact->version,
+    ])->assertSessionHasNoErrors();
+    $report = reportData($params);
+    expect($report['totals'])->toMatchArray(['open_deals' => 1, 'open' => 60000, 'do_not_contact' => 1, 'completed' => 1]);
+    foreach ([[], ['group' => 2], ['group' => 3], ['source' => 1]] as $filter) {
+        $detail = reportData($params + $filter + ['metric' => 'do_not_contact'])['detail'];
+        expect($detail['value'])->toBe(1)->and(array_column($detail['records'], 'url'))->toBe(['/contacts/1']);
+    }
+    expect(reportData(['range' => 'custom', 'from' => '2026-12-01', 'to' => '2027-01-15']))->toBe($sales);
+    expect($second->contact_id)->toBe($first->contact_id);
 });

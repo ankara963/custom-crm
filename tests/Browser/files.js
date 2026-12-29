@@ -111,6 +111,8 @@ export async function files(page, session, demo) {
     }
     const body = buffer.toString('latin1');
     expect(body).toMatch(/^%PDF-/);
-    expect(body).toContain('/ToUnicode');
+    expect(body).toContain('(Installment 60)');
+    expect(body).toContain('(2027-01-22)');
+    expect(body).toContain('(2031-12-22)');
     expect(body.match(/\/Type\s*\/Page\b/g)?.length).toBeGreaterThan(1);
 }

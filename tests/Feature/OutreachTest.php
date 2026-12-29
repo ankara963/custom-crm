@@ -48,7 +48,7 @@ it('uses the same corrected contact across jobs, queues and previews without rew
     Http::assertNothingSent();
 })->with([1, 2]);
 
-it('blocks dropped channels on fresh or stale previews and keeps open calls visible for review', function (): void {
+it('blocks dropped channels on fresh or stale previews and keeps undialable callbacks out of the queue', function (): void {
     $this->actingAs(User::findOrFail(1));
     $draft = $this->postJson('/leads/3/previews/draft', outreachInput(['recipient' => 'jo@example.test', 'subject' => 'Review', 'body' => 'Hello']))->assertOk()->json();
     $jo = Contact::findOrFail(3);
@@ -57,7 +57,8 @@ it('blocks dropped channels on fresh or stale previews and keeps open calls visi
     $this->postJson('/leads/3/previews/send', outreachInput($draft))->assertJsonValidationErrors('recipient');
     $jo->update(['email' => 'new@example.test', 'phone' => null]);
     $this->postJson('/leads/3/previews/send', outreachInput($draft))->assertJsonValidationErrors('recipient');
-    $this->get('/calls?staff=2&due=today')->assertInertia(fn ($page) => $page->where('rows.0.lead.phone', null));
+    $this->get('/calls?staff=2&due=today')->assertInertia(fn ($page) => $page->where('total', 0));
+    expect(Task::findOrFail(1)->state)->toBe('open');
     $this->postJson('/leads/3/previews/start', outreachInput())->assertJsonValidationErrors('phone');
     $this->postJson('/leads/3/tasks', outreachInput(['kind' => 'call', 'subject' => 'Callback', 'assignee_id' => 2, 'due_at' => '2027-01-16T10:30']))->assertJsonValidationErrors('phone');
     $this->assertDatabaseCount('interactions', 0);

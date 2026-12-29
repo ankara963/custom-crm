@@ -25,6 +25,15 @@ final readonly class QuoteTerms
         return '$'.number_format(intdiv($cents, 100)).'.'.sprintf('%02d', $cents % 100);
     }
 
+    public static function rowName(string $kind, int $position, bool $hasDeposit): string
+    {
+        return match ($kind) {
+            'deposit' => 'Deposit',
+            'full' => 'Pay in full',
+            default => 'Installment '.($position - (int) $hasDeposit),
+        };
+    }
+
     public static function cents(string $text, string $field): int
     {
         if (! preg_match('/^([0-9]{1,9})(?:\.([0-9]{1,2}))?$/D', $text, $parts)) {

@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Avatar, Stage, pretty } from '@/Components/Common';
 import { SalesFilters, Pages, useFilters } from '@/Components/SalesFilters';
 import MoveDeal, { MoveDialog, DealReview } from '@/Components/MoveDeal';
+import { FollowUpStatus } from '@/Components/FollowUp';
+import ActivityPanel from '@/Components/ActivityPanel';
 
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const usd = (cents) => (cents == null ? '—' : money.format(cents / 100));
@@ -11,19 +13,31 @@ const usd = (cents) => (cents == null ? '—' : money.format(cents / 100));
 function NextAction({ deal }) {
     const { lead } = deal;
     const { timezone } = usePage().props;
+    const [scheduling, setScheduling] = useState(false);
     return (
         <div className="space-y-1">
-            <DealReview deal={deal} />
+            {deal.billing.do_not_contact && (
+                <strong className="block text-xs text-red-800">Do not contact</strong>
+            )}
+            <FollowUpStatus deal={deal} />
+            <DealReview deal={deal} onSchedule={() => setScheduling(true)} />
+            {scheduling && deal.needs_review && (
+                <ActivityPanel lead={lead} action="schedule" onClose={() => setScheduling(false)} />
+            )}
             {lead.next_task && !lead.parked_at ? (
                 <div className="flex items-start gap-1.5 text-xs text-muted">
                     <CalendarClock size={14} className="mt-0.5 shrink-0" />
                     <span className="min-w-0 wrap-anywhere">
                         {lead.next_task.subject}
-                        <span className="mt-0.5 block">{pretty(lead.next_task.due_at, timezone, true)}</span>
+                        <span className="mt-0.5 block">
+                            {lead.next_task.assignee.name} · {pretty(lead.next_task.due_at, timezone, true)}
+                        </span>
                     </span>
                 </div>
             ) : (
-                !deal.needs_review && (
+                !deal.needs_review &&
+                !deal.billing.do_not_contact &&
+                deal.follow_up_status === 'active' && (
                     <span className="text-xs text-muted">
                         {lead.parked_at ? 'Activities paused' : 'No next action'}
                     </span>
@@ -71,6 +85,14 @@ function WorkStatus({ deal }) {
             >
                 Balance {usd(invoice.balance_cents)} ↗
             </Link>
+            {deal.lead.stage === 'Closed' && (
+                <Link
+                    className="block font-medium text-brand hover:underline"
+                    href={'/deals/' + deal.id + '?return_to=' + encodeURIComponent(url)}
+                >
+                    View handoff ↗
+                </Link>
+            )}
         </div>
     );
 }
@@ -78,7 +100,11 @@ function WorkStatus({ deal }) {
 function Amount({ deal }) {
     return (
         <div className="flex flex-wrap items-center gap-1.5 font-medium tabular-nums">
-            {usd(deal.current_quote?.amount_cents)}
+            {deal.current_quote?.declined_at && deal.follow_up_status !== 'declined' ? (
+                <span className="text-xs text-muted">Revision needed</span>
+            ) : (
+                usd(deal.current_quote?.amount_cents)
+            )}
             {deal.draft && <span className="pill bg-stone-100 text-muted">Draft</span>}
         </div>
     );
@@ -315,6 +341,9 @@ export default function Deals({ deals, totals, total, filters, pages }) {
                         <option value="all">All deals</option>
                         <option value="progress">Work in progress</option>
                         <option value="review">Needs review</option>
+                        <option value="postponed">Postponed</option>
+                        <option value="declined">Declined</option>
+                        <option value="restricted">Do not contact</option>
                         <option value="closed">Closed work</option>
                         <option value="completed">Completed</option>
                     </select>

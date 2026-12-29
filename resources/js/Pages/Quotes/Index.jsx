@@ -6,7 +6,7 @@ import QuoteVersions from '@/Components/QuoteVersions';
 export default function Quotes({ quotes }) {
     const params = new URL(usePage().url, location.origin).searchParams;
     const filter = params.get('status');
-    const status = ['draft', 'given', 'accepted', 'superseded'].includes(filter) ? filter : 'all';
+    const status = ['draft', 'given', 'accepted', 'declined', 'superseded'].includes(filter) ? filter : 'all';
     const q = params.get('q') || '';
     function change(key, value) {
         if (!value || value === 'all') params.delete(key);
@@ -41,6 +41,7 @@ export default function Quotes({ quotes }) {
                         <option value="draft">Drafts</option>
                         <option value="given">Given / awaiting decision</option>
                         <option value="accepted">Accepted</option>
+                        <option value="declined">Declined</option>
                         <option value="superseded">Superseded / read-only</option>
                     </select>
                 }

@@ -21,6 +21,11 @@
         <env name="OUTLOOK_FORWARDER_BASE_URL" value="" force="true"/>
         <env name="OUTLOOK_FORWARDER_API_KEY" value="" force="true"/>
         <env name="APP_ENV" value="testing" force="true"/>
+        <env name="CALLING_ADAPTER" value="" force="true"/>
+        <env name="CALLING_ACCOUNT" value="" force="true"/>
+        <env name="CALLING_WEBHOOK_SECRET" value="" force="true"/>
+        <env name="OUTLOOK_MAILBOX_ID" value="" force="true"/>
+        <env name="CRM_DOCUMENT_MAX_KB" value="5120" force="true"/>
         <env name="DEMO_TIMEZONE" value="America/New_York" force="true"/>
         <env name="DEMO_NOW" value="2027-01-15 12:00:00" force="true"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>

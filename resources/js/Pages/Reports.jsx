@@ -3,12 +3,33 @@ import { useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, Info, RotateCcw, SearchX } from 'lucide-react';
 import ModuleToolbar from '@/Components/ModuleToolbar';
 import { Pages } from '@/Components/SalesFilters';
-import { formatValue, periodText, ReportTable, scopeNames, ScopeNotice } from '@/Components/ReportTable';
+import {
+    formatValue,
+    periodText,
+    ReportHighlights,
+    ReportTable,
+    scopeNames,
+    ScopeNotice,
+} from '@/Components/ReportTable';
 import { pretty } from '@/Components/Common';
 
 const rangeNames = { month: 'This month', week: 'This week', today: 'Today', custom: 'Custom' };
-const unitNames = { deal: 'Deals', receipt: 'Receipts', inquiry: 'Inquiries', entry: 'Stage entries' };
-const targetNames = { cash: 'Receipts', outstanding: 'Invoices', overdue: 'Invoices', booked: 'Deals' };
+const unitNames = {
+    deal: 'Deals',
+    receipt: 'Receipts',
+    inquiry: 'Inquiries',
+    entry: 'Stage entries',
+    contact: 'Contacts',
+};
+const targetNames = {
+    cash: 'Receipts',
+    outstanding: 'Invoices',
+    overdue: 'Invoices',
+    booked: 'Deals',
+    open: 'Deals',
+    lost: 'Deals',
+    deferred: 'Deals',
+};
 
 function Picker({ label, value, onChange, options, placeholder }) {
     return (
@@ -210,6 +231,8 @@ function Details({ report }) {
     const money = column.unit === 'cents';
     const ledger = ['cash', 'receipts', 'outstanding', 'overdue'].includes(metric);
     const recordType = targetNames[metric] ?? unitNames[column.unit];
+    const snapshot = ['outstanding', 'overdue'].includes(metric) ||
+        (report.filters.view === 'pipeline' && metric !== 'do_not_contact');
     function target(row) {
         const [path, id] = row.url.split('#');
         return path + '?return_to=' + encodeURIComponent(url) + (id ? '#' + id : '');
@@ -255,7 +278,7 @@ function Details({ report }) {
                                         ? 'Current service'
                                         : 'Service at close',
                                     'Referral',
-                                    ['outstanding', 'overdue'].includes(metric) ? 'As of' : 'Date',
+                                    snapshot ? 'As of' : 'Date',
                                 ].map((text, i) => (
                                     <th
                                         scope="col"
@@ -343,7 +366,7 @@ export default function Reports({ report, views, issues }) {
     const { url } = usePage();
     const type =
         (report &&
-            { pipeline: 'Inquiries', entries: 'Stage transitions', collections: 'Receipts and invoices' }[
+            { pipeline: 'Inquiries and quotes', entries: 'Stage transitions', collections: 'Receipts and invoices' }[
                 report.filters.view
             ]) ||
         'Deals, receipts and invoices';
@@ -382,7 +405,8 @@ export default function Reports({ report, views, issues }) {
                                     )}
                                     {report.filters.view === 'pipeline' && (
                                         <span className="block">
-                                            The date range only applies to historical reports.
+                                            The date range only applies to historical reports. Open pipeline
+                                            excludes declined, postponed and restricted work.
                                         </span>
                                     )}
                                 </p>
@@ -395,6 +419,12 @@ export default function Reports({ report, views, issues }) {
                                 </span>
                             )}
                         </header>
+                        {!report.detail && report.filters.view === 'pipeline' && (
+                            <ReportHighlights
+                                report={report}
+                                metrics={['open_deals', 'open', 'lost', 'deferred', 'do_not_contact']}
+                            />
+                        )}
                         {report.missing && (
                             <p
                                 className="mx-4 mb-4 rounded-lg bg-amber-50 p-3 text-[13px] text-amber-950"

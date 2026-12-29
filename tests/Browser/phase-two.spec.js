@@ -67,6 +67,28 @@ test('05 · The deal header can complete the scheduled call or record a separate
         expect(demo.query('SELECT state FROM tasks WHERE id=1')).toBe(separate ? 'open' : 'completed');
     }
     expect(demo.query('SELECT count(*) FROM interactions WHERE task_id=1')).toBe('1');
+    const schedule = page.getByRole('button', { name: 'Schedule', exact: true });
+    const panel = page.getByRole('dialog');
+    await expect(schedule).toBeVisible();
+    await page.goto('/deals?view=review');
+    await schedule.click();
+    await expect(panel.getByLabel('Activity type')).toHaveValue('task');
+    await panel.getByRole('button', { name: 'Close activity' }).click();
+    await expect(page.getByText('Needs review · No next action')).toBeVisible();
+    expect(demo.query("SELECT count(*) FROM tasks WHERE lead_id=3 AND state='open'")).toBe('0');
+    await page.goto('/deals?view=review&layout=list');
+    await schedule.click();
+    await panel.getByLabel('Subject').fill('Review the proposal');
+    await panel.getByLabel('Assignee').selectOption({ label: 'Alex' });
+    await panel.getByLabel('Due date and time').fill('2027-02-15T10:00');
+    await panel.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(panel).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Jo Park' })).toHaveCount(0);
+    await page.goto('/deals');
+    const pending = page.locator('[data-stage="Pending"]');
+    await expect(pending).toContainText('Review the proposal');
+    await expect(pending).toContainText('Alex · Feb 15, 2027');
+    expect(demo.query("SELECT kind FROM tasks WHERE lead_id=3 AND state='open'")).toBe('task');
 });
 
 test('05.C · Enter a broker referral and find the assigned callback on Home', async ({ page, session }) => {

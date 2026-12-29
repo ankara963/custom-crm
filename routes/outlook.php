@@ -9,5 +9,5 @@ Route::middleware('can:admin')->prefix('outlook')->name('outlook.')->group(funct
     Route::get('/api/{operation}', [OutlookController::class, 'execute'])
         ->whereIn('operation', OutlookRequest::READS)->middleware('throttle:120,1,outlook-read')->name('read');
     Route::post('/api/{operation}', [OutlookController::class, 'execute'])
-        ->whereIn('operation', [...OutlookRequest::WRITES, 'availability'])->middleware('throttle:30,1,outlook-write')->name('action');
+        ->whereIn('operation', [...OutlookRequest::WRITES, 'availability', 'sync'])->middleware('throttle:30,1,outlook-write')->name('action');
 });

@@ -1,6 +1,7 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { CalendarClock, ChevronLeft, ChevronRight, CircleCheck, Phone } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import Dialer from '@/Components/Dialer';
 import CommunicationPreviews from '@/Components/CommunicationPreviews';
 import ActivityPanel from '@/Components/ActivityPanel';
 import { Avatar, pretty, Stage } from '@/Components/Common';
@@ -12,7 +13,7 @@ const labels = {
     future: 'bg-[#e4f3ee] text-brand',
 };
 
-export default function Activities({ rows, filters, views, total, lastPage, periods }) {
+export default function Activities({ rows, filters, views, total, lastPage, periods, activeCall }) {
     const {
         url,
         props: { staff, auth, generation, timezone },
@@ -26,6 +27,8 @@ export default function Activities({ rows, filters, views, total, lastPage, peri
     const notice = useRef(null);
     const key = 'leviosa.queue.' + auth.user.id + '.' + generation;
     const title = calls ? 'Calls' : 'Tasks';
+    const showActiveCall =
+        activeCall && !rows.some((row) => row.task?.kind !== 'task' && row.live_call?.id === activeCall.id);
 
     function visit(change) {
         setMessage('');
@@ -142,7 +145,20 @@ export default function Activities({ rows, filters, views, total, lastPage, peri
             </ModuleToolbar>
             <p className="mb-3 text-[13px] text-muted">
                 Open work only · Completed and canceled activities stay on the record.
+                {calls && !auth.canDial && ' · Live dialing unavailable'}
             </p>
+
+            {showActiveCall && (
+                <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
+                    <Dialer records={[]} current={activeCall} queue />
+                    <span>
+                        {activeCall.recipient} · {activeCall.outcome}
+                    </span>
+                    <Link className="text-brand underline" href={'/leads/' + activeCall.lead_id}>
+                        Open inquiry
+                    </Link>
+                </div>
+            )}
 
             {message && (
                 <p role="status" className="mb-3 text-[13px] font-medium text-brand">
@@ -193,6 +209,8 @@ export default function Activities({ rows, filters, views, total, lastPage, peri
                             ...(cold ? { cold: 1 } : { task: task.id }),
                         });
                         const action = task?.kind === 'task' ? 'complete' : 'call';
+                        const inProgress = row.live_call && !row.live_call.ended_at;
+                        const unavailable = action === 'call' && (inProgress || row.active_elsewhere);
                         return (
                             <li
                                 key={row.id}
@@ -250,7 +268,9 @@ export default function Activities({ rows, filters, views, total, lastPage, peri
                                                             ? 'Simulated'
                                                             : previous.origin === 'manual'
                                                               ? 'Manual'
-                                                              : 'Unknown'}{' '}
+                                                              : previous.origin === 'dialer'
+                                                                ? 'Dialer'
+                                                                : 'Unknown'}{' '}
                                                         · {previous.outcome}
                                                         <div className="mt-1 text-xs text-muted">
                                                             Performed by {previous.participant?.name}
@@ -275,9 +295,15 @@ export default function Activities({ rows, filters, views, total, lastPage, peri
                                         </p>
                                         <div className="space-y-1">
                                             <Stage lead={lead} />
-                                            <p className="text-xs text-muted">
+                                            <div className="text-xs text-muted">
                                                 {pretty(lead.entered_at, timezone, true)}
-                                            </p>
+                                                {lead.next_task && (
+                                                    <p className="text-xs text-muted wrap-anywhere">
+                                                        Next · {lead.next_task.subject} ·{' '}
+                                                        {pretty(lead.next_task.due_at, timezone, true)}
+                                                    </p>
+                                                )}
+                                            </div>
                                         </div>
                                     </>
                                 )}
@@ -286,10 +312,31 @@ export default function Activities({ rows, filters, views, total, lastPage, peri
                                     {person.name}
                                 </div>
                                 <div className="flex flex-wrap justify-end gap-1">
-                                    <button className="btn" onClick={() => setPanel({ row, action, index })}>
-                                        {action === 'call' ? 'Log call' : 'Complete'}
-                                    </button>
-                                    {action === 'call' && (
+                                    {action === 'call' && row.active_elsewhere && (
+                                        <span className="text-xs text-muted">
+                                            Call in progress on another record
+                                        </span>
+                                    )}
+                                    {action === 'call' &&
+                                        !row.active_elsewhere &&
+                                        (!activeCall || inProgress) && (
+                                            <Dialer
+                                                records={[lead]}
+                                                cold={cold}
+                                                task={task}
+                                                current={row.live_call}
+                                                queue
+                                            />
+                                        )}
+                                    {!unavailable && (
+                                        <button
+                                            className="btn"
+                                            onClick={() => setPanel({ row, action, index })}
+                                        >
+                                            {action === 'call' ? 'Log call' : 'Complete'}
+                                        </button>
+                                    )}
+                                    {action === 'call' && !unavailable && (
                                         <CommunicationPreviews
                                             lead={lead}
                                             task={task}
@@ -305,7 +352,7 @@ export default function Activities({ rows, filters, views, total, lastPage, peri
                                             }}
                                         />
                                     )}
-                                    {cold && (
+                                    {cold && !unavailable && (
                                         <button
                                             className="btn btn-ghost text-brand"
                                             onClick={() => setPanel({ row, action: 'schedule', index })}

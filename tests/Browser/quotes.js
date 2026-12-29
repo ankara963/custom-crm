@@ -36,8 +36,18 @@ export async function quotes(page, session, demo) {
     await payment.selectOption('installments');
     await page.getByRole('checkbox', { name: 'Include deposit' }).check();
     await field('Deposit amount').fill('250');
+    const splitBalance = button('Split the remaining $750.00');
+    await expect(splitBalance).toBeVisible();
+    await expect(page.getByText('Over by $250.00')).toBeVisible();
+    await expect(save).toBeDisabled();
+    await field('Installment 2 due date').fill('2027-02-25');
+    await field('Installment 3 amount').fill('225');
+    page.once('dialog', (dialog) => dialog.dismiss());
+    await splitBalance.click();
+    await expect(field('Installment 3 amount')).toHaveValue('225');
     confirmNext();
-    await button('Split equally').click();
+    await splitBalance.click();
+    await expect(field('Installment 2 due date')).toHaveValue('2027-02-25');
     await expect(installments).toHaveCount(4);
     for (let i = 1; i <= 3; i++) await expect(installments.nth(i)).toHaveValue('250.00');
     await field('Installment 3 amount').fill('200');
@@ -71,6 +81,21 @@ export async function quotes(page, session, demo) {
     await dialog.getByLabel('Channel').selectOption('phone');
     await dialog.getByRole('button', { name: 'Record quote given' }).click();
     await expect(page).toHaveURL(/\/deals\/3$/);
+    await button('Record payment').click();
+    const receipt = page.getByRole('dialog', { name: 'Record payment' });
+    await expect(receipt.getByRole('listitem')).toHaveText([
+        /Deposit · Jan 15, 2027.*\$250.00/,
+        /Installment 1 .*\$250.00/,
+        /Installment 2 · Feb 25, 2027.*\$250.00/,
+        /Installment 3 .*\$250.00/,
+    ]);
+    const amount = receipt.getByLabel('Amount received (USD)');
+    await amount.fill('1000.01');
+    await expect(button('Save payment')).toBeDisabled();
+    await expect(receipt.getByRole('alert')).toContainText('$1,000.00');
+    await amount.fill('250');
+    await expect(button('Save payment')).toBeEnabled();
+    await receipt.getByRole('button', { name: 'Cancel' }).click();
     await page.goto('/deals?layout=kanban');
     await expect(pending.locator('header')).toContainText('$1,000.00');
     await expect(pending.getByText('Draft')).toHaveCount(0);

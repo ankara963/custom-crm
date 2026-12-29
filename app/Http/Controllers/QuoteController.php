@@ -18,7 +18,7 @@ use Inertia\Response;
 class QuoteController extends Controller
 {
     private const JOB = [
-        'contact:id,name,email,phone',
+        'contact:id,name,email,phone,do_not_contact_at',
         'service:id,name',
         'lead:id,stage,parked_at,converted_at',
     ];
@@ -29,7 +29,7 @@ class QuoteController extends Controller
             'quotes' => Quote::whereHas('deal.lead')->whereHas('deal.contact')->whereHas('deal.service')
                 ->with(['deal.contact:id,name', 'deal.service:id,name', 'deal.lead:id,stage,parked_at,converted_at', QuoteView::INVOICE])
                 ->orderByRaw('coalesce(given_at, created_at) desc')->orderByDesc('id')
-                ->get(['id', 'deal_id', 'version', 'status', 'amount_cents', 'given_at', 'created_at', 'updated_at'])->each(QuoteView::describe(...)),
+                ->get(['id', 'deal_id', 'version', 'status', 'amount_cents', 'given_at', 'declined_at', 'created_at', 'updated_at'])->each(QuoteView::describe(...)),
         ]);
     }
 
@@ -37,7 +37,7 @@ class QuoteController extends Controller
     {
         $deal->load([...self::JOB, 'currentQuote.rows', 'draft.rows']);
         abort_unless($deal->lead && $deal->contact && $deal->service, 404);
-        if ($deal->lead->parked_at || ! in_array($deal->lead->stage, ['New lead', 'Pending'], true)) {
+        if ($deal->contact->do_not_contact_at || $deal->follow_up_status !== 'active' || $deal->lead->parked_at || ! in_array($deal->lead->stage, ['New lead', 'Pending'], true)) {
             return redirect('/deals/'.$deal->id)->with('success', 'Quotes for this job are read-only.');
         }
 
@@ -63,7 +63,7 @@ class QuoteController extends Controller
 
     public function preview(Quote $quote): HtmlResponse
     {
-        $quote->load(['rows', 'deal.contact:id,name,email,phone', 'deal.service:id,name']);
+        $quote->load(['rows', 'deal.contact:id,name,email,phone,do_not_contact_at', 'deal.service:id,name']);
         abort_unless($quote->deal?->contact && $quote->deal->service, 404);
         $deposit = $quote->rows->first()?->kind === 'deposit';
 
@@ -71,15 +71,12 @@ class QuoteController extends Controller
             'version' => $quote->version,
             'service' => $quote->deal->service->name,
             'customer' => $quote->deal->contact,
-            'status' => ucfirst($quote->status),
+            'status' => $quote->declined_at ? 'Declined' : ucfirst($quote->status),
             'date' => ($quote->given_at ?? $quote->created_at)->setTimezone(config('leviosa.timezone'))->format('M j, Y'),
             'type' => $quote->payment_type === 'full' ? 'Pay in full' : 'Installments',
             'total' => QuoteTerms::dollars($quote->amount_cents),
             'rows' => $quote->rows->map(fn (QuoteRow $row) => [
-                'label' => match ($row->kind) {
-                    'deposit' => 'Deposit', 'full' => 'Pay in full',
-                    default => 'Installment '.($row->position - (int) $deposit),
-                },
+                'label' => QuoteTerms::rowName($row->kind, $row->position, $deposit),
                 'due' => $row->due_date->format('M j, Y'),
                 'amount' => QuoteTerms::dollars($row->amount_cents),
             ]),

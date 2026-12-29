@@ -1,6 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 import { useState } from 'react';
-import { ArrowRight, ChevronDown } from 'lucide-react';
+import { ArrowRight, ChevronDown, Mail } from 'lucide-react';
 import { Avatar, pretty } from './Common';
 
 const eventNames = {
@@ -20,6 +20,12 @@ const eventNames = {
     converted: 'Lead converted',
     given: 'Quote given',
     pending: 'Stage changed',
+    declined: 'Quote declined',
+    postponed: 'Follow-up postponed',
+    resumed: 'Follow-up resumed',
+    reopened: 'Deal reopened',
+    restricted: 'Do not contact',
+    permission: 'Contact permission restored',
     draft: 'Quote draft saved',
     signature: 'Signed agreement recorded',
     receipt: 'Sample payment recorded',
@@ -29,31 +35,103 @@ const eventNames = {
 };
 const title = (type) => eventNames[type] ?? type.replaceAll('_', ' ');
 
-function Changes({ event }) {
+export function withProviderEvents(events, providerEvents) {
+    return [...events, ...providerEvents].sort(
+        (a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at),
+    );
+}
+
+export function CommunicationByline({ event, item, customer }) {
     const { timezone } = usePage().props;
+    const details = event?.changes ?? {};
+    const direction = details.Direction ?? item?.direction;
+    const source = details.Origin?.toLowerCase() ?? item?.origin;
+    const participant = details.Participant ?? item?.participant?.name;
+    const recorder = details.Recorder ?? event?.actor?.name ?? item?.recorder?.name;
+    const email = (event?.type ?? item?.kind) === 'email';
+    const simulated = email && source === 'simulated';
+    const credit =
+        {
+            outlook: 'Outlook · ' + participant + (direction === 'inbound' ? ' · ' + recorder : ''),
+            dialer: 'Dialer · Performed by ' + participant,
+            simulated: 'Simulated and recorded by ' + recorder,
+            manual: 'Manual log · Recorded by ' + recorder,
+        }[source] ?? 'Origin unknown · Recorded by ' + recorder;
+    // Earlier events stored the staff participant and, for previews, just the fictional address.
+    const address = (value, side) => {
+        if (!direction) return value || 'Unknown';
+        if (direction === side) return value || participant || 'Unknown staff';
+        if (simulated) return value ? 'Fictional customer (' + value + ')' : 'Fictional customer';
+        return value || customer || 'Customer';
+    };
+    return (
+        <div className="mt-1 space-y-1 text-[13px] wrap-anywhere">
+            <p>
+                <span className="text-muted">From</span> {address(details.Sender, 'outbound')}
+                <span className="text-muted"> · To</span> {address(details.Recipient, 'inbound')}
+            </p>
+            <p className="text-xs text-muted">
+                {!item && direction && <span className="capitalize">{direction} · </span>}
+                {credit}
+                {!email && source !== 'dialer' && participant && ' · Performed by ' + participant}
+                {item && ' · ' + pretty(item.occurred_at, timezone, true)}
+            </p>
+        </div>
+    );
+}
+
+function Changes({ event, blocked }) {
+    const { timezone, auth } = usePage().props;
     const { source_type: source, source_id: id } = event;
-    const href =
-        event.changes?.['Invoice ID'] && ['signature', 'receipt'].includes(source)
+    const reply =
+        !blocked && auth.canOutlook && source === 'outlook' && event.changes.Direction === 'inbound';
+    const href = reply
+        ? '/outlook?reply=' + id
+        : ['outlook', 'dialer'].includes(source)
+          ? event.lead_id
+              ? '/leads/' + event.lead_id + '#interactions'
+              : '/contacts/' + event.contact_id
+          : event.changes?.['Invoice ID'] && ['signature', 'receipt'].includes(source)
             ? '/invoices/' + event.changes['Invoice ID']
-            : source === 'quote'
-              ? '/quotes/' + id
-              : source === 'deal'
-                ? '/deals/' + id
-                : '/leads/' +
-                  event.lead_id +
-                  (source === 'task' ? '?task=' + id : source === 'interaction' ? '?interaction=' + id : '');
+            : source === 'contact'
+              ? '/contacts/' + id
+              : source === 'quote'
+                ? '/quotes/' + id
+                : source === 'deal'
+                  ? '/deals/' + id
+                  : '/leads/' +
+                    event.lead_id +
+                    (source === 'task'
+                        ? '?task=' + id
+                        : source === 'interaction'
+                          ? '?interaction=' + id
+                          : '');
     return (
         <div className="mt-3 rounded-lg border bg-canvas p-3">
             <div className="mb-2 flex flex-wrap justify-between gap-2">
                 <strong className="font-medium">{title(event.type)}</strong>
                 <Link href={href} className="text-[13px] font-medium text-brand hover:underline">
-                    Open {href.startsWith('/invoices/') ? 'invoice' : source || 'lead'} ↗
+                    {reply
+                        ? 'Reply in Outlook'
+                        : 'Open ' +
+                          (href.startsWith('/invoices/')
+                              ? 'invoice'
+                              : ['dialer', 'outlook'].includes(source)
+                                ? 'record'
+                                : source || 'lead')}{' '}
+                    ↗
                 </Link>
             </div>
             <dl className="space-y-1.5 text-[13px]">
                 {Object.entries(event.changes || {}).map(([key, delta]) => (
                     <div key={key} className="grid gap-1 sm:grid-cols-[146px_1fr]">
-                        <dt className="text-muted">{key === 'Participant' ? 'Performed by' : key}</dt>
+                        <dt className="text-muted">
+                            {key === 'Participant'
+                                ? event.type === 'email'
+                                    ? 'Staff participant'
+                                    : 'Performed by'
+                                : key}
+                        </dt>
                         <dd className="min-w-0 whitespace-pre-wrap wrap-anywhere">
                             {delta?.old != null && (
                                 <>
@@ -72,14 +150,14 @@ function Changes({ event }) {
             </dl>
             <p className="mt-3 text-xs text-muted">
                 Occurred {pretty(event.occurred_at, timezone, true)} · Recorded{' '}
-                {pretty(event.created_at, timezone, true)} by {event.actor.name}
+                {pretty(event.created_at, timezone, true)} by {event.changes?.Recorder ?? event.actor.name}
             </p>
         </div>
     );
 }
 
-export default function Timeline({ events, records }) {
-    const { staff, timezone } = usePage().props;
+export default function Timeline({ events, records, customer, blocked = false }) {
+    const { staff, timezone, auth } = usePage().props;
     const [filters, setFilters] = useState({});
     const filter = (key) => ({
         value: filters[key] || '',
@@ -138,6 +216,8 @@ export default function Timeline({ events, records }) {
                     <option value="">All origins</option>
                     <option>Manual</option>
                     <option>Simulated</option>
+                    <option>Dialer</option>
+                    {auth.canOutlook && <option>Outlook</option>}
                     <option>Unknown</option>
                 </select>
                 <select aria-label="Filter by staff" className="field w-auto" {...filter('staff')}>
@@ -168,24 +248,41 @@ export default function Timeline({ events, records }) {
                         <li key={event.id}>
                             <details className="group p-4 sm:px-5">
                                 <summary className="flex list-none flex-wrap items-center gap-3">
-                                    <Avatar name={event.actor.name} />
+                                    {event.type === 'email' ? (
+                                        <Mail size={19} className="text-brand" aria-hidden="true" />
+                                    ) : (
+                                        <Avatar name={event.actor.name} />
+                                    )}
                                     <div className="min-w-0 flex-1">
-                                        <h3 className="font-semibold">
-                                            {event.changes?.Origin && (
-                                                <span className="pill mr-1 bg-emerald-50 text-brand">
-                                                    {event.changes.Origin}
+                                        <h3 className="font-semibold wrap-anywhere">
+                                            {!['call', 'email'].includes(event.type) &&
+                                                event.changes?.Origin && (
+                                                    <span className="pill mr-1 bg-emerald-50 text-brand">
+                                                        {event.changes.Origin}
+                                                    </span>
+                                                )}
+                                            {title(event.type)}{' '}
+                                            {['call', 'email'].includes(event.type) ? (
+                                                event.type === 'email' &&
+                                                event.changes?.Subject &&
+                                                '· ' + event.changes.Subject
+                                            ) : (
+                                                <span className="font-normal text-muted">
+                                                    {event.changes?.Participant
+                                                        ? '· Performed by ' +
+                                                          event.changes.Participant +
+                                                          ' · Recorded by ' +
+                                                          event.actor.name
+                                                        : 'by ' + event.actor.name}
                                                 </span>
                                             )}
-                                            {title(event.type)}{' '}
-                                            <span className="font-normal text-muted">
-                                                {event.changes?.Participant
-                                                    ? '· Performed by ' +
-                                                      event.changes.Participant +
-                                                      ' · Recorded by ' +
-                                                      event.actor.name
-                                                    : 'by ' + event.actor.name}
-                                            </span>
                                         </h3>
+                                        {['call', 'email'].includes(event.type) && (
+                                            <CommunicationByline
+                                                event={event}
+                                                customer={record?.name ?? customer}
+                                            />
+                                        )}
                                         {record && (
                                             <p className="text-xs text-muted">
                                                 {record.deal?.name || record.name} · #{record.id}
@@ -211,7 +308,11 @@ export default function Timeline({ events, records }) {
                                     <ChevronDown size={15} className="text-muted group-open:rotate-180" />
                                 </summary>
                                 {group.map((item) => (
-                                    <Changes key={item.id} event={item} />
+                                    <Changes
+                                        key={item.id}
+                                        event={item}
+                                        blocked={blocked || record?.outreach?.blocked}
+                                    />
                                 ))}
                             </details>
                         </li>

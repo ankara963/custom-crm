@@ -32,6 +32,29 @@ beforeEach(function (): void {
     $this->actingAs(User::findOrFail(2));
 });
 
+it('rechecks opt-outs on simulated launch, open calls and saved drafts while preserving incoming replies', function (): void {
+    Mail::fake();
+    Http::preventStrayRequests();
+    $url = '/leads/3/previews';
+    $sent = $this->postJson($url.'/draft', previewDraft())->assertOk()->json();
+    $this->postJson($url.'/send', previewInput($sent))->assertOk();
+    $pending = $this->postJson($url.'/draft', previewDraft())->assertOk()->json();
+    $call = ['session_id' => $this->postJson($url.'/start', previewInput())->assertOk()->json('session.id')];
+    Lead::findOrFail(3)->contact->forceFill(['do_not_contact_at' => now()])->save();
+    $this->getJson($url)->assertJsonPath('outreach.blocked', true)->assertJsonPath('preview_recipient', null)->assertJsonPath('calls', []);
+    $this->postJson($url.'/draft', previewDraft($pending))->assertJsonValidationErrors('outreach');
+    $this->postJson($url.'/send', previewInput($pending))->assertJsonValidationErrors('outreach');
+    $this->postJson($url.'/end', previewInput($call))->assertOk();
+    $this->postJson($url.'/finish', previewInput($call + ['outcome' => 'Connected', 'next' => 'none']))->assertJsonValidationErrors('outreach');
+    $this->postJson($url.'/cancel', previewInput($call))->assertOk();
+    $this->postJson($url.'/start', previewInput())->assertJsonValidationErrors('outreach');
+    $this->postJson($url.'/reply', previewInput($sent))->assertOk();
+    expect(Interaction::where('direction', 'outbound')->count())->toBe(1)
+        ->and(Interaction::where('direction', 'inbound')->count())->toBe(1);
+    Mail::assertNothingOutgoing();
+    Http::assertNothingSent();
+});
+
 it('10.A finishes Jo once, rolls a failed replacement back, then replays the same successful attempt', function (): void {
     $this->freezeTime();
     Mail::fake();
@@ -161,6 +184,15 @@ it('10.B saves a private versioned draft and records one outgoing simulation and
         ->and(Interaction::where('direction', 'inbound')->sole()->outcome)->toBe('Simulated reply')
         ->and(Interaction::where('origin', 'simulated')->count())->toBe(2)
         ->and(LeadEvent::where('type', 'email')->first()->changes['Origin'])->toBe('Simulated');
+    $emails = LeadEvent::where('type', 'email')->orderBy('id')->get();
+    expect($emails)->toHaveCount(2);
+    expect($emails[0]->changes)->toMatchArray([
+        'Origin' => 'Simulated', 'Direction' => 'outbound', 'Sender' => 'Sam', 'Recipient' => 'jo@example.test',
+    ]);
+    expect($emails[1]->changes)->toMatchArray([
+        'Origin' => 'Simulated', 'Direction' => 'inbound', 'Sender' => 'jo@example.test', 'Recipient' => 'Sam',
+    ]);
+    expect($emails[1]->actor->name)->toBe('Sam');
     Mail::assertNothingOutgoing();
     Queue::assertNothingPushed();
     Http::assertNothingSent();

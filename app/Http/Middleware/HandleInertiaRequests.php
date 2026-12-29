@@ -7,6 +7,7 @@ use App\Models\DemoState;
 use App\Models\Service;
 use App\Models\User;
 use App\Support\BusinessClock;
+use App\Support\LiveCalls;
 use App\Support\RecordReturn;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -29,7 +30,7 @@ class HandleInertiaRequests extends Middleware
         return [
             ...$shared,
             'returnTo' => RecordReturn::from($request),
-            'auth' => ['user' => $user->only(['id', 'name', 'email', 'role']), 'canReport' => $user->can('admin'), 'canOutlook' => $user->can('admin')],
+            'auth' => ['user' => $user->only(['id', 'name', 'email', 'role']), 'canReport' => $user->can('admin'), 'canOutlook' => $user->can('admin'), 'canDial' => app(LiveCalls::class)->available()],
             'now' => $now->format('Y-m-d\TH:i'),
             'callOutcomes' => config('leviosa.call_outcomes'),
             'today' => $now->toDateString(),

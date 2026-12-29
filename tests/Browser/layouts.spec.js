@@ -141,10 +141,8 @@ for (const zoom of [1, 2]) {
             const amount = dialog.getByLabel('Amount received (USD)');
             await expect(amount).toBeFocused();
             await page.keyboard.type('601');
-            await tabTo(page, dialog.getByLabel('Payment reference'));
-            await page.keyboard.type('Sample settlement');
             const save = dialog.getByRole('button', { name: 'Save payment' });
-            await activate(save);
+            await expect(save).toBeDisabled();
             await expect(amount).toHaveAttribute('aria-invalid', 'true');
             await expect(amount).toBeFocused();
             await expect(dialog).toContainText('The maximum payment is $600.00.');
@@ -152,6 +150,9 @@ for (const zoom of [1, 2]) {
             await shot(page, 'phase4-payment-error-' + zoom);
             await press('ControlOrMeta+a');
             await page.keyboard.type('600');
+            await expect(save).toBeEnabled();
+            await tabTo(page, dialog.getByLabel('Payment reference'));
+            await page.keyboard.type('Sample settlement');
             await activate(save);
             await expect(dialog).toHaveCount(0);
             const job = page

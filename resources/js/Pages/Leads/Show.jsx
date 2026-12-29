@@ -22,11 +22,13 @@ import ReferralTable from '@/Components/ReferralTable';
 
 import { BillingActions, InvoiceStrip } from '@/Components/BillingActions';
 import SampleFiles from '@/Components/SampleFiles';
+import Dialer from '@/Components/Dialer';
 import CommunicationPreviews from '@/Components/CommunicationPreviews';
 import ActivityPanel, { TaskActions } from '@/Components/ActivityPanel';
-import Timeline from '@/Components/Timeline';
+import Timeline, { CommunicationByline, withProviderEvents } from '@/Components/Timeline';
 import Convert from '@/Components/Convert';
 import MoveDeal, { DealReview } from '@/Components/MoveDeal';
+import FollowUp, { ComposeLink } from '@/Components/FollowUp';
 import QuoteVersions, { money } from '@/Components/QuoteVersions';
 import { requestKey } from '@/Components/LeadForm';
 
@@ -170,7 +172,9 @@ function ActionDialog({ lead, action, onClose }) {
                                         </p>
                                         {!review &&
                                             t.kind === 'call' &&
-                                            (t.assignee.active && lead.outreach.phone ? (
+                                            (t.assignee.active &&
+                                            lead.outreach.phone &&
+                                            !lead.outreach.blocked ? (
                                                 <label className="mt-2 flex items-center gap-2">
                                                     <input
                                                         type="checkbox"
@@ -193,9 +197,11 @@ function ActionDialog({ lead, action, onClose }) {
                                                 </label>
                                             ) : (
                                                 <p className="text-[13px] text-muted">
-                                                    {!t.assignee.active
-                                                        ? 'Inactive assignee'
-                                                        : 'No current phone. Review the contact before resuming.'}
+                                                    {lead.outreach.blocked
+                                                        ? 'Outbound contact is paused.'
+                                                        : !t.assignee.active
+                                                          ? 'Inactive assignee'
+                                                          : 'No current phone. Review the contact before resuming.'}
                                                 </p>
                                             ))}
                                         {!review && choice && (
@@ -394,10 +400,15 @@ function LeadInfo({ lead, onAssign }) {
 }
 
 const origin = (item) =>
-    ({ manual: 'Manual', simulated: 'Simulated', unknown: 'Origin unknown' })[item.origin] ||
-    'Origin unknown';
+    ({
+        manual: 'Manual',
+        simulated: 'Simulated',
+        dialer: 'Dialer',
+        outlook: 'Outlook',
+        unknown: 'Origin unknown',
+    })[item.origin] || 'Origin unknown';
 
-function Activities({ lead, highlight }) {
+function Activities({ lead, highlight, communicationEvents }) {
     const { timezone } = usePage().props;
     const open = lead.tasks.filter((t) => ['open', 'paused'].includes(t.state));
     const closed = lead.tasks.filter((t) => !open.includes(t));
@@ -472,13 +483,23 @@ function Activities({ lead, highlight }) {
                                     {item.direction} {item.kind} · {item.outcome}
                                 </h3>
                             )}
-                            {item.subject && <p>{item.subject}</p>}
+                            {item.kind !== 'note' && (
+                                <CommunicationByline
+                                    event={communicationEvents.get(item.id)}
+                                    item={item}
+                                    customer={lead.name}
+                                />
+                            )}
+                            {item.subject && <p className="mt-2 font-medium">{item.subject}</p>}
                             <p className="whitespace-pre-wrap">{item.summary}</p>
-                            <p className="mt-2 text-xs text-muted">
-                                {item.participant && 'Performed by ' + item.participant.name + ' · '}Recorded
-                                by {item.recorder.name} · {pretty(item.occurred_at, timezone, true)} ·{' '}
-                                {origin(item)}
-                            </p>
+                            {item.call?.ended_at && <Dialer records={[lead]} followUp={item.call} />}
+                            {item.kind === 'note' && (
+                                <p className="mt-2 text-xs text-muted">
+                                    {item.participant && 'Performed by ' + item.participant.name + ' · '}
+                                    Recorded by {item.recorder.name} ·{' '}
+                                    {pretty(item.occurred_at, timezone, true)} · {origin(item)}
+                                </p>
+                            )}
                         </article>
                     ))}
                 </section>
@@ -565,19 +586,53 @@ function RelatedWork({ lead, deal, related, quotes, back, showActivities }) {
     );
 }
 
-export default function Show({ lead, deal, related, quotes }) {
+export default function Show({ lead: inquiry, deal, related, quotes, providerEvents = [] }) {
+    const lead = {
+        ...inquiry,
+        events: withProviderEvents(inquiry.events, providerEvents),
+        interactions: withProviderEvents(
+            inquiry.interactions,
+            providerEvents.map((event) => ({
+                id: event.id,
+                kind: event.type,
+                origin: event.changes.Origin.toLowerCase(),
+                outcome: event.changes.Outcome,
+                direction: event.changes.Direction,
+                summary: event.changes.Note,
+                occurred_at: event.occurred_at,
+                participant: event.actor,
+                recorder: event.actor,
+                call: event.call,
+            })),
+        ),
+    };
     const {
         url,
-        props: { timezone, auth },
+        props: { timezone },
     } = usePage();
     const search = new URL(url, location.origin).searchParams;
     const selected = lead.tasks.find((t) => t.id === Number(search.get('task')));
     const next = lead.next_task;
     const last = lead.interactions.find((item) => item.kind !== 'note');
+    const communicationEvents = new Map(
+        lead.events
+            .filter((event) => ['call', 'email'].includes(event.type))
+            .map((event) => [event.source_type === 'interaction' ? event.source_id : event.id, event]),
+    );
     const { openLead } = useLeadForm();
     const [action, setAction] = useState(null);
     const [tab, setTab] = useState('Info');
     const active = !lead.parked_at;
+    const { blocked } = lead.outreach;
+    const paused = ['declined', 'postponed'].includes(deal?.follow_up_status);
+    const declined = !!deal?.current_quote?.declined_at;
+    const handoff = deal && active && lead.stage === 'Closed';
+    const needsReview = deal?.needs_review && !blocked;
+    const inlineSchedule = handoff || needsReview;
+    function showInfo(id) {
+        setTab('Info');
+        requestAnimationFrame(() => document.getElementById(id)?.focus());
+    }
     const name = deal?.name || lead.name;
     const back = '?return_to=' + encodeURIComponent(url);
     const close = () => setAction(null);
@@ -586,7 +641,7 @@ export default function Show({ lead, deal, related, quotes }) {
         ['Timeline', History],
         ['Related', ListTree],
     ];
-    const openCalls = lead.tasks.filter((t) => t.kind === 'call' && t.state === 'open');
+    const openCalls = lead.tasks.filter((t) => !blocked && t.kind === 'call' && t.state === 'open');
     const callTask =
         openCalls.find((t) => t.id === selected?.id) ?? (openCalls.length === 1 ? openCalls[0] : null);
     const buttons = [
@@ -633,20 +688,17 @@ export default function Show({ lead, deal, related, quotes }) {
                     </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                    {auth.canOutlook && lead.outreach.email && (
-                        <Link className="btn" href={'/outlook?lead=' + lead.id}>
-                            <Mail size={15} />
-                            Compose in Outlook
-                        </Link>
-                    )}
+                    <ComposeLink outreach={lead.outreach} href={'/outlook?lead=' + lead.id} />
                     {!lead.converted_at && (
                         <button className="btn" onClick={() => setAction(active ? 'park' : 'restore')}>
                             {active ? <PauseCircle size={16} /> : <Play size={15} />}
                             {active ? 'Park lead' : 'Restore lead'}
                         </button>
                     )}
-                    {deal && <MoveDeal deal={deal} lead={lead} />}
-                    {deal && <BillingActions billing={deal.billing} link={false} />}
+                    {deal && (!blocked || finished(lead)) && !declined && (
+                        <MoveDeal deal={deal} lead={lead} />
+                    )}
+                    {deal && !paused && !declined && <BillingActions billing={deal.billing} link={false} />}
                     {!finished(lead) && (
                         <button className="btn" onClick={() => openLead({ lead, full: true })}>
                             <Pencil size={15} />
@@ -665,7 +717,7 @@ export default function Show({ lead, deal, related, quotes }) {
                             <ArrowRight size={16} />
                         </Link>
                     )}
-                    {deal && active && !finished(lead) && (
+                    {deal && active && !finished(lead) && !blocked && (
                         <Link href={'/deals/' + deal.id + '/quote'} className="btn btn-primary">
                             <FileText size={15} />
                             {deal.draft
@@ -677,6 +729,7 @@ export default function Show({ lead, deal, related, quotes }) {
                     )}
                 </div>
             </header>
+            <FollowUp lead={lead} deal={deal} outreach={lead.outreach} />
             {lead.parked_at && (
                 <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4 wrap-anywhere text-amber-950">
                     <strong>Reason for parking</strong>
@@ -692,11 +745,20 @@ export default function Show({ lead, deal, related, quotes }) {
                     <div className="min-w-0 pr-3">
                         <div className="eyebrow mb-1.5">Last interaction</div>
                         <p className="font-medium wrap-anywhere">
-                            {last
-                                ? last.outcome + ' · ' + origin(last) + ' ' + last.kind
-                                : 'No calls or emails yet'}
+                            {!last
+                                ? 'No calls or emails yet'
+                                : last.kind === 'email'
+                                  ? 'Email · ' + last.outcome
+                                  : last.outcome + ' · ' + origin(last) + ' ' + last.kind}
                         </p>
-                        {last && (
+                        {last?.kind === 'email' && (
+                            <CommunicationByline
+                                event={communicationEvents.get(last.id)}
+                                item={last}
+                                customer={lead.name}
+                            />
+                        )}
+                        {last?.kind === 'call' && (
                             <p className="mt-1 text-[13px] text-muted">
                                 {pretty(last.occurred_at, timezone, true)} ·{' '}
                                 {last.participant && 'Performed by ' + last.participant.name + ' · '}
@@ -704,11 +766,15 @@ export default function Show({ lead, deal, related, quotes }) {
                             </p>
                         )}
                     </div>
-                    <div className="min-w-0 pr-3">
-                        <div className="eyebrow mb-1.5">{active ? 'Next action' : 'Paused action'}</div>
-                        <DealReview deal={deal} />
-                        {!deal?.needs_review && (
+                    <section className="min-w-0 pr-3 wrap-anywhere" aria-labelledby="next-action">
+                        <h2 className="eyebrow mb-1.5" id="next-action">
+                            {handoff ? 'Work handoff' : active ? 'Next action' : 'Paused action'}
+                        </h2>
+                        {handoff && <p className="mb-1">Job owner · {lead.owner.name}</p>}
+                        {!blocked && <DealReview deal={deal} onSchedule={() => setAction('schedule')} />}
+                        {!needsReview && (
                             <p className="font-medium wrap-anywhere">
+                                {handoff && next && 'Next activity · '}
                                 {active ? next?.subject || 'No action scheduled' : lead.next_action || 'None'}
                             </p>
                         )}
@@ -717,10 +783,34 @@ export default function Show({ lead, deal, related, quotes }) {
                                 {pretty(next.due_at, timezone, true)} · {next.assignee.name}
                             </p>
                         )}
-                    </div>
+                        {handoff && (
+                            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] font-medium text-brand">
+                                <button type="button" className="btn" onClick={() => setAction('schedule')}>
+                                    <CalendarPlus size={15} />
+                                    Schedule
+                                </button>
+                                <button
+                                    type="button"
+                                    className="hover:underline"
+                                    onClick={() => showInfo('open')}
+                                >
+                                    View activities
+                                </button>
+                                <button
+                                    type="button"
+                                    className="hover:underline"
+                                    onClick={() => showInfo('files')}
+                                >
+                                    Customer files
+                                </button>
+                            </div>
+                        )}
+                    </section>
                     {deal && (
                         <div>
-                            <div className="eyebrow mb-1.5">Quoted value</div>
+                            <div className="eyebrow mb-1.5">
+                                {declined ? 'Declined quote' : 'Quoted value'}
+                            </div>
                             <p className="text-xl font-semibold">
                                 {deal.current_quote ? money(deal.current_quote.amount_cents) : '—'}
                             </p>
@@ -734,7 +824,9 @@ export default function Show({ lead, deal, related, quotes }) {
                 </div>
                 <div className="flex flex-wrap items-center gap-1 px-2 py-2 sm:px-3">
                     {buttons
-                        .filter(([key]) => active || key === 'note')
+                        .filter(
+                            ([key]) => key === 'note' || (active && !(key === 'schedule' && inlineSchedule)),
+                        )
                         .map(([key, label, Icon]) => (
                             <button
                                 key={key}
@@ -745,6 +837,7 @@ export default function Show({ lead, deal, related, quotes }) {
                                 {label}
                             </button>
                         ))}
+                    <Dialer records={[lead]} events={providerEvents} task={callTask} />
                     {active && <CommunicationPreviews lead={lead} task={callTask} />}
                     {deal && (
                         <Link className="btn btn-ghost ml-auto text-brand" href={'/leads/' + lead.id + back}>
@@ -803,10 +896,14 @@ export default function Show({ lead, deal, related, quotes }) {
                             dealId={deal.id}
                         />
                     )}
-                    <Activities lead={lead} highlight={selected?.id} />
+                    <Activities
+                        lead={lead}
+                        highlight={selected?.id}
+                        communicationEvents={communicationEvents}
+                    />
                 </div>
             )}
-            {tab === 'Timeline' && <Timeline events={lead.events} />}
+            {tab === 'Timeline' && <Timeline events={lead.events} customer={lead.name} blocked={blocked} />}
             {tab === 'Related' && (
                 <RelatedWork
                     lead={lead}
@@ -814,10 +911,7 @@ export default function Show({ lead, deal, related, quotes }) {
                     related={related}
                     quotes={quotes}
                     back={back}
-                    showActivities={() => {
-                        setTab('Info');
-                        requestAnimationFrame(() => document.getElementById('open')?.focus());
-                    }}
+                    showActivities={() => showInfo('open')}
                 />
             )}
             {actions[action] && <ActionDialog lead={lead} action={action} onClose={close} />}
@@ -829,6 +923,8 @@ export default function Show({ lead, deal, related, quotes }) {
                     callChoices={action === 'call' ? openCalls : []}
                     action={action}
                     cold={
+                        !blocked &&
+                        !inlineSchedule &&
                         search.get('cold') === '1' &&
                         ['call', 'schedule'].includes(action) &&
                         !lead.interactions.some((i) => i.kind === 'call') &&

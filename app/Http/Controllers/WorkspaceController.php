@@ -12,10 +12,13 @@ use App\Models\Quote;
 use App\Support\ActivityQueue;
 use App\Support\BillingView;
 use App\Support\BusinessClock;
+use App\Support\CallHistory;
 use App\Support\DealStages;
 use App\Support\LeadQuery;
+use App\Support\OutlookHistory;
 use App\Support\Outreach;
 use App\Support\QuoteView;
+use App\Support\ReportFilters;
 use App\Support\ReportQuery;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -43,12 +46,13 @@ class WorkspaceController extends Controller
 
         return Inertia::render('Home', [
             'management' => fn () => $request->user()->can('admin') ? $reports->run($request->user(), [
-                'scope' => $request->query('scope') === 'walkthrough' ? 'walkthrough' : 'all',
+                'scope' => in_array($request->query('scope'), ReportFilters::SCOPES, true) ? $request->query('scope') : 'all',
             ], management: true) : null,
             'work' => $work,
             'counts' => $counts,
             'hour' => $clock->now()->hour,
-            'recent' => Lead::select(self::SUMMARY)->with(self::RELATED)->where('source', 'broker')
+            'recent' => Lead::select(self::SUMMARY)->with([...self::RELATED, 'deal:id,lead_id,service_id', 'deal.service:id,name'])
+                ->when($request->query('recent') === 'broker', fn (Builder $recent) => $recent->where('source', 'broker'))
                 ->withMax('events', 'occurred_at')->withMax('events', 'id')
                 ->orderByDesc('events_max_occurred_at')->orderByDesc('events_max_id')
                 ->latest('id')->limit(7)->get(),
@@ -62,7 +66,7 @@ class WorkspaceController extends Controller
 
     public function deal(Deal $deal): Response
     {
-        $deal->load(['service:id,name', 'currentQuote', 'draft', 'contact:id,name,email,phone', 'converter:id,name']);
+        $deal->load(['service:id,name', 'currentQuote', 'draft', 'contact:id,name,email,phone,do_not_contact_at', 'converter:id,name']);
         abort_unless($deal->lead && $deal->contact, 404);
 
         $deal->setAttribute('billing', app(BillingView::class)->deal($deal));
@@ -77,11 +81,16 @@ class WorkspaceController extends Controller
             ->latest('id')->get()->each(QuoteView::describe(...))->makeHidden('private_notes');
     }
 
+    private function providerEvents(Lead|Contact $record): array
+    {
+        return [...CallHistory::forRecord($record), ...OutlookHistory::forRecord($record)];
+    }
+
     private function record(Lead $lead, ?Deal $deal = null): Response
     {
         $lead->load([
             ...self::RELATED,
-            'creator:id,name', 'deal' => fn ($job) => $job->whereHas('contact')->whereHas('service')->select('id', 'name', 'lead_id'), 'nextTask.assignee:id,name',
+            'creator:id,name', 'deal' => fn ($job) => $job->whereHas('contact')->whereHas('service')->select('id', 'name', 'lead_id', 'follow_up_status', 'follow_up_at'), 'nextTask.assignee:id,name',
             'tasks' => fn ($tasks) => $tasks->with(['assignee:id,name,active', 'previousTask.interaction', 'interaction', 'replacement'])->orderBy('due_at')->orderBy('id'),
             'interactions' => fn ($items) => $items->with(['participant:id,name', 'recorder:id,name'])->latest('occurred_at')->latest('id'),
             Outreach::CONTACT,
@@ -99,6 +108,7 @@ class WorkspaceController extends Controller
 
         return Inertia::render('Leads/Show', [
             'deal' => $deal?->makeHidden('lead'),
+            'providerEvents' => fn () => $this->providerEvents($lead),
             'quotes' => $lead->deal ? $this->versions(Quote::where('deal_id', $lead->deal->id)) : [],
             'lead' => $lead->makeHidden(['normalized_phone', 'normalized_email', 'is_demo']),
             'related' => $lead->contact_id
@@ -110,11 +120,18 @@ class WorkspaceController extends Controller
 
     public function contact(Contact $contact, BillingView $billing): Response
     {
-        $records = $contact->leads()->with([...self::RELATED, 'deal.currentQuote', 'deal.service:id,name', 'creator:id,name'])
+        $records = $contact->leads()->with([...self::RELATED, 'deal.currentQuote', 'deal.service:id,name', 'creator:id,name',
+            'tasks' => fn ($tasks) => $tasks->where('kind', 'call')->where('state', 'open')->orderBy('due_at')->select('id', 'lead_id', 'kind', 'state', 'assignee_id', 'revision', 'due_at')])
             ->latest('entered_at')->latest('id')->get([...self::SUMMARY, 'version', 'converted_at', 'contact_id']);
+        foreach ($records as $record) {
+            $record->setRelation('contact', $contact);
+            $record->setAttribute('outreach', Outreach::for($record));
+            $record->unsetRelation('contact');
+        }
 
         return Inertia::render('Related', [
             'outreach' => Outreach::for($contact),
+            'providerEvents' => fn () => $this->providerEvents($contact),
             'contact' => $contact->load('owner:id,name')->makeHidden(['normalized_phone', 'normalized_email', 'is_demo']),
             'records' => $records,
             'invoices' => $billing->invoices()->with(BillingView::RELATIONS)->where('contact_id', $contact->id)

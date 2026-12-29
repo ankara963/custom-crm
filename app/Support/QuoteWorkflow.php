@@ -102,6 +102,8 @@ final class QuoteWorkflow
         $job = Deal::lockForUpdate()->findOrFail($deal->id);
         $job->setRelation('lead', $lead);
         DealStages::assertCanQuote($lead);
+        $lead->setRelation('deal', $job);
+        SalesOutreach::ensureAllowed($lead);
         if ((int) $job->current_quote_id !== (int) $request->validated('current_quote_id')) {
             throw ValidationException::withMessages(['current_quote_id' => 'The given version changed. Compare it with your copy before continuing.']);
         }

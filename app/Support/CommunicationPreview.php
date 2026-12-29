@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\DemoCall;
 use App\Models\EmailDraft;
 use App\Models\Lead;
+use App\Models\LiveCall;
 use App\Models\Quote;
 use App\Models\User;
 use Illuminate\Validation\ValidationException;
@@ -16,7 +17,7 @@ final readonly class CommunicationPreview
 
     public function context(Lead $lead, User $actor): array
     {
-        $lead->load('deal:id,lead_id,name');
+        $lead->load('deal:id,lead_id,name,follow_up_status,follow_up_at');
         $session = DemoCall::where('actor_id', $actor->id)->whereIn('state', DemoCall::ACTIVE)
             ->where('expires_at', '>', now())->whereHas('lead')->with('lead:id,name')->first();
         $drafts = EmailDraft::where('lead_id', $lead->id)->where('author_id', $actor->id);
@@ -27,11 +28,11 @@ final readonly class CommunicationPreview
 
         return [
             'outreach' => $outreach,
-            'preview_recipient' => $this->recipient($outreach),
+            'preview_recipient' => $outreach['blocked'] ? null : $this->recipient($outreach),
             'last_note' => $lead->interactions()->where('kind', 'note')->latest('occurred_at')->latest('id')->value('summary') ?? $lead->note,
-            'deal' => $lead->deal,
+            'deal' => $lead->deal?->only('id', 'lead_id', 'name'),
             'session' => $session ? $this->sessionData($session) : null,
-            'calls' => $lead->tasks()->where('kind', 'call')->where('state', 'open')->orderBy('due_at')->orderBy('id')
+            'calls' => $outreach['blocked'] || ! $outreach['phone'] ? [] : $lead->tasks()->where('kind', 'call')->where('state', 'open')->orderBy('due_at')->orderBy('id')
                 ->get(['id', 'subject', 'due_at', 'revision', 'assignee_id']),
             'outcomes' => DemoCall::OUTCOMES,
             'draft' => $draft?->only('id', 'revision', 'recipient', 'subject', 'body', 'quote_id'),
@@ -70,6 +71,9 @@ final readonly class CommunicationPreview
     private function start(Lead $lead, User $actor, array $data): array
     {
         Outreach::requirePhone($lead, $data['outreach_version'] ?? null);
+        if (LiveCall::activeFor($lead)->exists()) {
+            throw ValidationException::withMessages(['session_id' => 'Wait for the live call to finish before starting a simulation.']);
+        }
         $active = DemoCall::where('actor_id', $actor->id)->whereIn('state', DemoCall::ACTIVE);
         (clone $active)->where('expires_at', '<=', now())->update(['state' => 'expired']);
         if ($active->lockForUpdate()->exists()) {
@@ -157,6 +161,7 @@ final readonly class CommunicationPreview
 
     private function checkRecipient(Lead $lead, string $recipient): void
     {
+        SalesOutreach::ensureAllowed($lead);
         $current = $this->recipient(Outreach::for($lead));
         if (! $current || $current !== $recipient) {
             throw ValidationException::withMessages(['recipient' => $current

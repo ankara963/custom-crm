@@ -39,7 +39,7 @@ function Connection({ issue, retry }) {
     );
 }
 
-export default function Outlook({ recipient, outreach, tab, timezone, today }) {
+export default function Outlook({ recipient, outreach, reply, tab, timezone, today }) {
     const calendarDate = new Date().toLocaleDateString('en-US', {
         timeZone: timezone,
         month: 'short',
@@ -108,7 +108,9 @@ export default function Outlook({ recipient, outreach, tab, timezone, today }) {
             </header>
             {outreach && !recipient && (
                 <p role="alert" className="mb-4 rounded-md bg-amber-50 p-3 text-amber-900">
-                    No current email. Review the contact details before opening a message for this customer.
+                    {outreach.blocked
+                        ? 'Outreach is restricted for this record. The mailbox is still available for other work.'
+                        : 'No current email. Review the contact details before opening a message for this customer.'}
                 </p>
             )}
             {!state ? (
@@ -121,7 +123,12 @@ export default function Outlook({ recipient, outreach, tab, timezone, today }) {
             ) : tab === 'calendar' ? (
                 <OutlookCalendar timezone={timezone} />
             ) : (
-                <OutlookMail key={outreach?.version || 'mail'} recipient={recipient} outreach={outreach} />
+                <OutlookMail
+                    key={reply || outreach?.version || 'mail'}
+                    recipient={recipient}
+                    outreach={outreach}
+                    reply={reply}
+                />
             )}
         </>
     );

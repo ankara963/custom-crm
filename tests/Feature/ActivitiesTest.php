@@ -94,12 +94,35 @@ it('05.B distinguishes the recording actor and participant for local interaction
     expect($row->participant->name)->toBe('Alex')
         ->and($row->recorder->name)->toBe('Sam')
         ->and($row->origin)->toBe('manual')
+        ->and(LeadEvent::where('action_id', $call['request_key'])->sole()->changes)
+        ->toMatchArray(['Sender' => $row->lead->contact->name, 'Recipient' => 'Alex', 'Direction' => 'inbound'])
         ->and($row->created_at->toDateTimeString())->toBe('2027-01-15 17:00:00')
         ->and(LeadEvent::where('action_id', $call['request_key'])->sole()->created_at->equalTo($row->created_at))->toBeTrue()
         ->and($row->occurred_at->toDateTimeString())->toBe('2027-01-15 14:05:00')
         ->and(LeadEvent::where('action_id', $call['request_key'])->sole()->source_id)->toBe($row->id)
         ->and(Interaction::where('lead_id', 4)->count())->toBe(3);
 });
+
+it('keeps past email participants separate from the recorder after a contact edit', function (string $direction, string $from, string $to): void {
+    $contact = Lead::findOrFail(4)->contact;
+    $contact->update(['name' => 'Updated customer']);
+    $data = demoActivity([
+        'kind' => 'email', 'direction' => $direction, 'participant_id' => 1, 'occurred_at' => '2027-01-15T09:05',
+        'subject' => 'Schedule', 'outcome' => 'Confirmed', 'origin' => 'simulated', 'sender' => 'Forged sender',
+    ]);
+
+    $this->postJson('/leads/4/interactions', $data)->assertOk();
+    $contact->update(['name' => 'Later change']);
+
+    $event = LeadEvent::where('type', 'email')->sole();
+    expect($event->actor->name)->toBe('Sam');
+    expect($event->changes)->toMatchArray([
+        'Origin' => 'Manual', 'Direction' => $direction, 'Sender' => $from, 'Recipient' => $to, 'Participant' => 'Alex',
+    ]);
+})->with([
+    'incoming' => ['inbound', 'Updated customer', 'Alex'],
+    'outgoing' => ['outbound', 'Alex', 'Updated customer'],
+]);
 
 it('rechecks open work, active staff and workspace before saving or replaying', function () {
     $this->postJson('/leads/4/interactions', joCallback())->assertNotFound();
@@ -183,4 +206,78 @@ it('blocks work on parked inquiries but retains manual notes', function () {
     ]))->assertJsonValidationErrors('revision');
     $this->postJson('/leads/4/interactions', demoActivity(['kind' => 'note', 'summary' => 'No more calls.']))->assertOk();
     expect(Lead::findOrFail(4)->interactions()->sole()->summary)->toBe('No more calls.');
+});
+
+it('honors a contact opt-out on every linked call queue and outreach action without hiding service work', function (): void {
+    $lead = Lead::findOrFail(3);
+    Lead::whereKey(4)->update(['contact_id' => $lead->contact_id]);
+    $cold = ActivityQueue::coldCalls();
+    expect((clone $cold)->whereKey(4)->exists())->toBeTrue();
+    $lead->contact->forceFill(['do_not_contact_at' => now()])->save();
+    expect($cold->whereKey(4)->exists())->toBeFalse()
+        ->and((new ActivityQueue('followups', null))->query()->whereKey(1)->exists())->toBeFalse();
+
+    $due = ['due_at' => '2027-01-16T10:00', 'assignee_id' => 1];
+    $this->postJson('/leads/4/tasks', demoActivity(['kind' => 'call', 'subject' => 'Offer'] + $due))->assertJsonValidationErrors('outreach');
+    $this->postJson('/leads/3/tasks/1/reschedule', demoActivity(['revision' => 1] + $due))->assertJsonValidationErrors('outreach');
+    $this->postJson('/leads/3/tasks/1/reassign', demoActivity(['revision' => 1] + $due))->assertJsonValidationErrors('outreach');
+    $this->postJson('/leads/3/interactions', joCallback(['next' => 'stop', 'reason' => 'No more calls']))->assertJsonValidationErrors('outreach');
+    $this->postJson('/leads/3/interactions', joCallback(['direction' => 'inbound', 'task_id' => null]))->assertJsonValidationErrors('outreach');
+    $email = ['kind' => 'email', 'subject' => 'Quote', 'outcome' => 'Discussed', 'participant_id' => 1, 'occurred_at' => '2027-01-15T10:30'];
+    $this->postJson('/leads/4/interactions', demoActivity(['direction' => 'outbound'] + $email))->assertJsonValidationErrors('outreach');
+    $this->assertDatabaseCount('interactions', 0);
+    expect(Task::findOrFail(1)->state)->toBe('open');
+
+    $this->postJson('/leads/4/interactions', demoActivity(['direction' => 'inbound'] + $email))->assertOk();
+    $this->postJson('/leads/4/interactions', demoActivity(['kind' => 'note', 'summary' => 'Prepare paperwork']))->assertOk();
+    $task = $this->postJson('/leads/4/tasks', demoActivity(['kind' => 'task', 'subject' => 'Review files'] + $due))->assertOk()->json('task_id');
+    expect((new ActivityQueue('tasks', null))->query()->whereKey($task)->exists())->toBeTrue();
+});
+
+it('keeps a postponed callback intact until its business clock deadline and accepts unrelated incoming calls', function (): void {
+    Deal::whereKey(3)->update(['follow_up_status' => 'postponed', 'follow_up_at' => '2027-01-16 15:00:00']);
+    Task::whereKey(1)->update(['due_at' => '2027-01-16 15:00:00']);
+    $queue = new ActivityQueue('followups', 2);
+    expect($queue->query()->whereKey(1)->exists())->toBeFalse();
+    $this->postJson('/leads/3/tasks/1/cancel', demoActivity(['revision' => 1, 'reason' => 'Clear task']))->assertJsonValidationErrors('outreach');
+    $this->postJson('/leads/3/tasks/1/complete', demoActivity(['revision' => 1]))->assertJsonValidationErrors('outreach');
+    $incoming = ['direction' => 'inbound', 'outcome' => 'Connected', 'next' => 'none'];
+    $this->postJson('/leads/3/interactions', joCallback($incoming))->assertJsonValidationErrors('outreach');
+    $this->postJson('/leads/3/interactions', joCallback($incoming + ['task_id' => null]))->assertOk();
+    expect(Task::findOrFail(1)->state)->toBe('open');
+    config(['leviosa.now' => '2027-01-16 10:00:00']);
+    expect($queue->query()->whereKey(1)->exists())->toBeTrue();
+    $this->postJson('/leads/3/interactions', joCallback([
+        'occurred_at' => '2027-01-16T10:00', 'outcome' => 'Connected', 'next' => 'none',
+    ]))->assertOk();
+    expect(Task::findOrFail(1)->state)->toBe('completed');
+});
+
+it('does not resume a paused call after a customer opts out while parked', function (): void {
+    $lead = Lead::findOrFail(4);
+    $call = $this->postJson('/leads/4/tasks', demoActivity([
+        'kind' => 'call', 'subject' => 'Discuss options', 'assignee_id' => 1, 'due_at' => '2027-01-16T10:00',
+    ]))->assertOk()->json('task_id');
+    $this->post('/leads/4/park', demoActivity(['confirmed' => true, 'park_reason' => 'Later', 'version' => $lead->refresh()->version]))->assertSessionHasNoErrors();
+    $lead->contact->forceFill(['do_not_contact_at' => now()])->save();
+    $this->postJson('/leads/4/restore', demoActivity([
+        'version' => $lead->refresh()->version, 'next_action' => 'File paperwork',
+        'resume' => [['id' => $call, 'due_at' => '2027-01-16T12:00']],
+    ]))->assertJsonValidationErrors('outreach');
+    expect(Task::findOrFail($call)->state)->toBe('paused');
+});
+
+it('keeps a deferred email reminder out of general work and allows completion only when outreach resumes', function (): void {
+    Deal::whereKey(3)->update(['follow_up_status' => 'postponed', 'follow_up_at' => '2027-01-16 15:00:00']);
+    Task::whereKey(1)->update(['kind' => 'task', 'sales_follow_up' => true, 'due_at' => '2027-01-16 15:00:00']);
+    $followups = new ActivityQueue('followups', 2);
+    expect($followups->query()->whereKey(1)->exists())->toBeFalse()
+        ->and((new ActivityQueue('tasks', 2))->query()->whereKey(1)->exists())->toBeFalse();
+    $this->postJson('/leads/3/tasks/1/complete', demoActivity(['revision' => 1]))->assertJsonValidationErrors('outreach');
+    config(['leviosa.now' => '2027-01-16 10:00:00']);
+    expect($followups->query()->whereKey(1)->exists())->toBeTrue();
+    config(['leviosa.now' => '2027-01-17 10:00:00']);
+    expect((new ActivityQueue('overdue', 2, 'overdue'))->query()->whereKey(1)->exists())->toBeTrue();
+    $this->postJson('/leads/3/tasks/1/complete', demoActivity(['revision' => 1]))->assertOk();
+    expect(Task::findOrFail(1)->state)->toBe('completed');
 });

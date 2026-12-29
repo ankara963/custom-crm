@@ -232,13 +232,16 @@ function Attachments({ id }) {
     );
 }
 
-function MessageReader({ id, onBack, onAction }) {
+function MessageReader({ id, onBack, onAction, autoReply }) {
     const { timezone } = usePage().props;
     const read = useMail('message', { message_id: id });
     const message = read.data;
     const from = message?.from?.emailAddress;
     const sender = from?.name || from?.address || 'Unknown sender';
     const heading = useRef(null);
+    useEffect(() => {
+        if (autoReply && message?.id === id && !message.isDraft) onAction({ operation: 'reply', message });
+    }, [autoReply, message, id, onAction]);
     useEffect(() => {
         heading.current?.focus({ preventScroll: true });
         if (heading.current?.getBoundingClientRect().top < 58) {
@@ -322,13 +325,32 @@ function MessageReader({ id, onBack, onAction }) {
     );
 }
 
-export default function OutlookMail({ recipient, outreach }) {
+export default function OutlookMail({ recipient, outreach, reply }) {
     const folders = useMail('folders');
     const [folder, setFolder] = useState('');
-    const [selected, setSelected] = useState(null);
+    const [selected, setSelected] = useState(reply);
+    const [replyPending, setReplyPending] = useState(!!reply);
     const [version, setVersion] = useState(0);
     const [action, setAction] = useState(recipient ? { operation: 'send', recipient, outreach } : null);
     const [notice, setNotice] = useState('');
+    const [syncing, setSyncing] = useState(false);
+    const [syncError, setSyncError] = useState('');
+
+    async function syncHistory() {
+        setSyncing(true);
+        setSyncError('');
+        setNotice('');
+        try {
+            const { data } = await outlook('sync');
+            setNotice(
+                `History updated. Confirmed ${data.sent} sent ${data.sent === 1 ? 'message' : 'messages'} and linked ${data.received} ${data.received === 1 ? 'reply' : 'replies'}.`,
+            );
+        } catch (error) {
+            setSyncError(error.message);
+        } finally {
+            setSyncing(false);
+        }
+    }
 
     function complete(text, id) {
         setNotice(text);
@@ -360,8 +382,16 @@ export default function OutlookMail({ recipient, outreach }) {
                 </select>
                 <ReadStatus read={folders} label="folders" />
                 <button
+                    className="btn btn-ghost sm:ml-auto"
                     type="button"
-                    className="icon-btn sm:ml-auto"
+                    disabled={syncing}
+                    onClick={syncHistory}
+                >
+                    {syncing ? 'Syncing history…' : 'Sync history'}
+                </button>
+                <button
+                    type="button"
+                    className="icon-btn"
                     aria-label="Refresh messages"
                     title="Refresh messages"
                     onClick={() => {
@@ -380,6 +410,11 @@ export default function OutlookMail({ recipient, outreach }) {
                     Compose
                 </button>
             </div>
+            {syncError && (
+                <p role="alert" className="error p-3">
+                    {syncError}
+                </p>
+            )}
             {notice && (
                 <div
                     role="status"
@@ -409,7 +444,11 @@ export default function OutlookMail({ recipient, outreach }) {
                         key={selected + ':' + version}
                         id={selected}
                         onBack={() => setSelected(null)}
-                        onAction={setAction}
+                        autoReply={replyPending && selected === reply}
+                        onAction={(next) => {
+                            setReplyPending(false);
+                            setAction(next);
+                        }}
                     />
                 ) : (
                     <div className="hidden flex-col items-center justify-center gap-2 p-8 text-center text-muted lg:flex">

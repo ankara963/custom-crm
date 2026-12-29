@@ -3,21 +3,33 @@ import { ArrowRight, ChartNoAxesCombined } from 'lucide-react';
 import { pretty } from './Common';
 import { money } from './QuoteVersions';
 
-export const scopeNames = { all: 'All records', walkthrough: 'Walkthrough' };
+export const scopeNames = { all: 'All records', walkthrough: 'Walkthrough', exclude_qa: 'Exclude QA sale' };
 
 export function ScopeNotice({ report, home = false }) {
     const { url } = usePage();
     const query = new URL(url, location.origin).searchParams;
-    query.set('scope', 'all');
+    const scope = report.filters.scope;
+    query.set('scope', scope === 'all' ? 'exclude_qa' : 'all');
     query.delete('page');
     query.delete('summary_page');
+    const href = (home ? '/?' : '/reports?') + query;
     return (
         <>
-            {report.filters.scope === 'walkthrough' && (
+            {scope === 'walkthrough' && (
                 <p className="mt-1 text-sm font-medium text-amber-900">
                     Four sample customers only ·{' '}
-                    <Link className="text-brand underline" href={home ? '/' : '/reports?' + query}>
+                    <Link className="text-brand underline" href={href}>
                         Show everyone
+                    </Link>
+                </p>
+            )}
+            {(report.has_qa_sale || scope === 'exclude_qa') && (
+                <p className="mt-1 text-sm font-medium text-amber-900">
+                    {report.has_qa_sale
+                        ? (scope === 'all' ? 'Scope includes' : 'Scope excludes') + ' QA Riley Demo · SAMPLE-0001.'
+                        : 'No matching QA sale found.'}{' '}
+                    <Link className="text-brand underline" href={href}>
+                        {scope === 'all' ? 'Exclude QA sale' : 'Show all records'}
                     </Link>
                 </p>
             )}
@@ -147,6 +159,26 @@ export function ReportTable({ report, compact = false }) {
     );
 }
 
+export function ReportHighlights({ report, metrics }) {
+    return (
+        <dl
+            aria-label={report.title + ' highlights'}
+            className={
+                'grid grid-cols-2 gap-5 p-4 sm:p-5 ' + (metrics.length > 4 ? 'md:grid-cols-5' : 'md:grid-cols-4')
+            }
+        >
+            {metrics.map((key) => (
+                <div key={key} title={report.columns[key].definition}>
+                    <dt className="text-[13px] font-medium text-muted">{report.columns[key].label}</dt>
+                    <dd className="mt-1 text-[clamp(18px,2vw,26px)] font-semibold tracking-tight wrap-anywhere tabular-nums">
+                        <Value report={report} metric={key} />
+                    </dd>
+                </div>
+            ))}
+        </dl>
+    );
+}
+
 export function Management({ report }) {
     if (!report) return null;
     return (
@@ -166,16 +198,7 @@ export function Management({ report }) {
                     View reports <ArrowRight size={15} />
                 </Link>
             </header>
-            <dl className="grid grid-cols-2 gap-5 p-4 sm:p-5 md:grid-cols-4">
-                {['booked', 'cash', 'outstanding', 'completed'].map((key) => (
-                    <div key={key} title={report.columns[key].definition}>
-                        <dt className="text-[13px] font-medium text-muted">{report.columns[key].label}</dt>
-                        <dd className="mt-1 text-[clamp(18px,2vw,26px)] font-semibold tracking-tight wrap-anywhere tabular-nums">
-                            <Value report={report} metric={key} />
-                        </dd>
-                    </div>
-                ))}
-            </dl>
+            <ReportHighlights report={report} metrics={['booked', 'cash', 'outstanding', 'completed']} />
             {report.missing && (
                 <p className="px-5 pb-4 text-sm text-amber-900">
                     Review incomplete billing history in Reports.

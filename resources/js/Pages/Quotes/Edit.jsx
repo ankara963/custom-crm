@@ -75,7 +75,8 @@ export default function Edit({ deal, maxRows }) {
     const scheduled = data.rows.reduce((sum, row) => sum + (cents(row.amount) ?? 0), 0);
     const difference = total - scheduled;
     const pendingCount = !full && Number(count) !== data.rows.length - Number(deposit);
-    const invalidDeposit = deposit && cents(data.rows[0].amount) >= total && !!total;
+    const depositAmount = deposit ? cents(data.rows[0].amount) : null;
+    const invalidDeposit = deposit && !!total && depositAmount >= total;
     const invalidDates = data.rows.some(
         (row, i) => !row.due_date || (i > 0 && row.due_date <= data.rows[i - 1].due_date),
     );
@@ -319,6 +320,16 @@ export default function Edit({ deal, maxRows }) {
                                                 </span>
                                             )}
                                         </label>
+                                        {i === 0 && !!depositAmount && total > depositAmount && difference !== 0 && (
+                                            <div className="flex flex-wrap items-center gap-2 text-[13px] sm:col-span-2">
+                                                <button type="button" className="btn" onClick={calculate}>
+                                                    Split the remaining {money(total - depositAmount)}
+                                                </button>
+                                                <span className="text-muted">
+                                                    Divide equally across installments and keep their dates.
+                                                </span>
+                                            </div>
+                                        )}
                                     </div>
                                 );
                             })}

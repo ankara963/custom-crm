@@ -33,6 +33,13 @@ final class OutlookForwarder
         return parse_url($base, PHP_URL_PATH) === null ? $base.'/api/public/outlook' : $base;
     }
 
+    public function accountKey(): string
+    {
+        $identity = trim((string) config('services.outlook.mailbox')) ?: config('services.outlook.key');
+
+        return hash_hmac('sha256', $this->baseUrl().'|'.$identity, config('app.key'));
+    }
+
     /**
      * @param  array<string, mixed>  $query
      * @param  array<string, mixed>|null  $body

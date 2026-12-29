@@ -158,7 +158,9 @@ export default function Show({ quote, previous, billing }) {
     const [giving, setGiving] = useState(false);
     const { timezone } = usePage().props;
     const { deal } = quote;
-    const editable = ['draft', 'given'].includes(quote.display_state);
+    const restricted = billing?.do_not_contact || deal.contact.do_not_contact_at;
+    const paused = ['declined', 'postponed'].includes(deal.follow_up_status);
+    const editable = !restricted && !paused && ['draft', 'given'].includes(quote.display_state);
     const draft = quote.status === 'draft';
     const current = deal.current_quote_id === quote.id;
 
@@ -171,7 +173,9 @@ export default function Show({ quote, previous, billing }) {
                 <QuoteBadge quote={quote} />
                 <div className="ml-auto flex flex-wrap items-center gap-3">
                     <PreviewLink quote={quote} />
-                    {current && billing && <BillingActions billing={billing} />}
+                    {current && billing && !paused && !quote.declined_at && (
+                        <BillingActions billing={billing} />
+                    )}
                     {editable && (draft || current) && (
                         <Link href={'/deals/' + deal.id + '/quote'} className="btn">
                             <Pencil size={14} />
@@ -186,6 +190,18 @@ export default function Show({ quote, previous, billing }) {
                     )}
                 </div>
             </div>
+            {(restricted || paused || quote.declined_at) && (
+                <p className="mb-4 rounded-lg bg-amber-50 p-3 text-[13px] text-amber-950">
+                    {restricted
+                        ? 'Do not contact this customer. Outbound contact is blocked across their records.'
+                        : quote.declined_at
+                          ? 'The customer declined this version. It cannot be accepted.'
+                          : 'Follow-up is paused for this deal.'}{' '}
+                    <Link className="font-medium underline" href={'/deals/' + deal.id}>
+                        Review deal
+                    </Link>
+                </p>
+            )}
             <div className="grid items-start gap-5 lg:grid-cols-[1.4fr_1fr]">
                 <section className="panel min-w-0 p-5">
                     <h2 className="mb-2 text-lg font-semibold wrap-anywhere">{deal.service.name}</h2>
@@ -199,6 +215,9 @@ export default function Show({ quote, previous, billing }) {
                             href={'/deals/' + deal.id}
                         >
                             {deal.name}
+                            {deal.lead.stage === 'Closed' && (
+                                <span className="block text-[13px]">View handoff ↗</span>
+                            )}
                         </Link>
                         <p className="text-muted">{deal.lead.stage}</p>
                         <p className="text-[13px]">

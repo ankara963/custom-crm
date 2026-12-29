@@ -1,6 +1,6 @@
 import { test as base, expect } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
@@ -17,7 +17,9 @@ async function localPort() {
 // Each scenario gets a fresh application, session database and throwaway staff passwords.
 export const test = base.extend({
     legacySales: [false, { option: true }],
-    demo: async ({ legacySales }, use) => {
+    emptyWorkspace: [false, { option: true }],
+    testCalling: [false, { option: true }],
+    demo: async ({ legacySales, emptyWorkspace, testCalling }, use) => {
         if (existsSync('public/hot') || existsSync('bootstrap/cache/config.php')) {
             throw new Error('Stop Vite and run php artisan config:clear before the browser tests.');
         }
@@ -30,6 +32,12 @@ export const test = base.extend({
             APP_ENV: 'testing',
             OUTLOOK_FORWARDER_BASE_URL: '',
             OUTLOOK_FORWARDER_API_KEY: '',
+            OUTLOOK_MAILBOX_ID: '',
+            CRM_DOCUMENT_ROOT: join(dir, 'private-documents'),
+            CRM_DOCUMENT_MAX_KB: '5120',
+            CALLING_ADAPTER: testCalling ? 'Tests\\Fakes\\CallProvider' : '',
+            CALLING_ACCOUNT: testCalling ? 'qa' : '',
+            CALLING_WEBHOOK_SECRET: testCalling ? randomBytes(32).toString('hex') : '',
             APP_DEBUG: 'false',
             APP_URL: url,
             APP_KEY: 'base64:' + randomBytes(32).toString('base64'),
@@ -48,13 +56,23 @@ export const test = base.extend({
         try {
             writeFileSync(database, '');
             const migrate = (paths = []) =>
-                execFileSync('php', ['artisan', 'migrate', '--seed', '--force', '-n', ...paths], { env });
+                execFileSync('php', ['artisan', 'migrate', ...(emptyWorkspace ? [] : ['--seed']), '--force', '-n', ...paths], { env });
             const phaseTwo = legacySales
                 ? readdirSync('database/migrations')
                       .filter((name) => name.endsWith('.php') && name < '2026_12_29')
                       .map((name) => '--path=database/migrations/' + name)
                 : [];
             migrate(phaseTwo);
+            if (emptyWorkspace) {
+                // Match a newly initialized server without touching the configured application database.
+                const sql = `
+                    INSERT INTO demo_states (target, generation) VALUES ('leviosa-demo', '${randomUUID()}');
+                    INSERT INTO users (demo_account, name, email, role, active, password) VALUES
+                        ('alex', 'Alex', 'alex@example.test', 'admin', 1, ''),
+                        ('sam', 'Sam', 'sam@example.test', 'employee', 1, '');
+                    INSERT INTO invoice_counters (is_demo, last_number) VALUES (1, 0);`;
+                execFileSync('php', ['-r', '(new PDO("sqlite:".$argv[1]))->exec($argv[2]);', database, sql]);
+            }
             for (const staff of ['sam', 'alex']) {
                 passwords[staff] = randomBytes(20).toString('hex');
                 execFileSync('php', ['artisan', 'demo:password', staff, '--stdin', '-n'], {
@@ -96,7 +114,28 @@ export const test = base.extend({
                     ],
                     { encoding: 'utf8' },
                 );
-            await use({ url, passwords, query, secondServer, migrate, dir });
+            const seedOutlook = () =>
+                execFileSync(
+                    'php',
+                    [
+                        '-r',
+                        String.raw`
+                            require 'vendor/autoload.php';
+                            $app = require 'bootstrap/app.php';
+                            $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+                            $lead = App\Models\Lead::findOrFail(3);
+                            $history = app(App\Support\OutlookHistory::class);
+                            $context = $history->track(['lead_id' => 3, 'version' => App\Support\Outreach::for($lead)['version']]);
+                            $id = $history->begin($context, App\Models\User::findOrFail(1));
+                            Illuminate\Support\Facades\DB::table('outlook_events')->where('id', $id)->update([
+                                'direction' => 'inbound', 'outcome' => 'received',
+                                'reply_ref' => Illuminate\Support\Facades\Crypt::encryptString('mail+1/='),
+                            ]);
+                        `,
+                    ],
+                    { env },
+                );
+            await use({ url, passwords, query, secondServer, migrate, dir, seedOutlook, hookSecret: env.CALLING_WEBHOOK_SECRET });
         } finally {
             for (const server of servers) server.kill();
             rmSync(dir, { force: true, recursive: true });

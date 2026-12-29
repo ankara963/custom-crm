@@ -18,7 +18,7 @@ class Task extends Model
 
     protected function casts(): array
     {
-        return ['due_at' => 'immutable_datetime', 'completed_at' => 'immutable_datetime', 'canceled_at' => 'immutable_datetime', 'revision' => 'integer'];
+        return ['sales_follow_up' => 'boolean', 'due_at' => 'immutable_datetime', 'completed_at' => 'immutable_datetime', 'canceled_at' => 'immutable_datetime', 'revision' => 'integer'];
     }
 
     public function lead(): BelongsTo

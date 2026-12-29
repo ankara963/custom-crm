@@ -19,6 +19,14 @@ export function TaskActions({ lead, task }) {
     const [action, setAction] = useState(null);
     if (task.state !== 'open' || lead.parked_at) return null;
     const call = task.kind === 'call';
+    if ((call || task.sales_follow_up) && lead.outreach.blocked) {
+        const href = lead.deal?.id ? '/deals/' + lead.deal.id + '#follow-up' : '#follow-up';
+        return (
+            <a className="text-[13px] font-medium text-brand underline" href={href}>
+                Review paused follow-up
+            </a>
+        );
+    }
     return (
         <div className="flex flex-wrap items-center gap-1">
             <button className="btn" onClick={() => setAction(call ? 'call' : 'complete')}>
@@ -45,7 +53,7 @@ function initialData(props, lead, action, task, cold) {
     const common = { generation, request_key: requestKey(), ...(task && { revision: task.revision }) };
     const assigned = task?.assignee_id ?? lead.owner_id;
     const contact = {
-        direction: 'outbound',
+        direction: lead.outreach.blocked ? 'inbound' : 'outbound',
         participant_id: task?.assignee_id ?? auth.user.id,
         occurred_at: now,
         summary: '',
@@ -101,16 +109,18 @@ export default function ActivityPanel({
     const { staff, timezone, callOutcomes } = props;
     const dialog = useRef(null);
     const focusError = useRef(false);
-    const [initial] = useState(() => initialData(props, lead, action, task, cold));
+    const [initial] = useState(() => initialData(props, lead, action, task, cold && !lead.outreach.blocked));
     const form = useForm(initial);
     const { data, errors, processing, isDirty } = form;
     const stale = errors.generation || errors.revision || errors.request_key;
-    const general = stale || errors.save || errors.phone || errors.task_id || errors.cold;
+    const general = stale || errors.save || errors.outreach || errors.phone || errors.task_id || errors.cold;
+    const blocked = lead.outreach.blocked;
     const phoneRequired =
         (action === 'schedule' && data.kind === 'call') ||
         (action === 'reschedule' && task?.kind === 'call') ||
         data.next === 'callback';
     const missingPhone = phoneRequired && !lead.outreach.phone;
+    const prohibited = blocked && (phoneRequired || data.direction === 'outbound' || !!data.task_id);
     const choices = staff.filter((person) => person.active).map((person) => [person.id, person.name]);
     const currentTask = callChoices.length
         ? callChoices.find((item) => item.id === Number(data.task_id))
@@ -154,7 +164,7 @@ export default function ActivityPanel({
 
     function submit(event) {
         event.preventDefault();
-        if (processing || stale || missingPhone) return;
+        if (processing || stale || missingPhone || prohibited) return;
         const resource = interaction ? 'interactions' : task ? 'tasks/' + task.id + '/' + action : 'tasks';
         form.transform((values) => {
             if (action !== 'call') return values;
@@ -274,7 +284,14 @@ export default function ActivityPanel({
                                 {task.subject} · {pretty(task.due_at, timezone, true)}
                             </div>
                         )}
-                        {(action === 'call' || phoneRequired) && (
+                        {blocked && ['call', 'email', 'schedule'].includes(action) && (
+                            <p className="text-amber-900">
+                                {action === 'schedule'
+                                    ? 'Internal work only. Outbound contact and sales reminders are paused.'
+                                    : 'Outbound contact is paused. You can record incoming calls and emails.'}
+                            </p>
+                        )}
+                        {!blocked && (action === 'call' || phoneRequired) && (
                             <>
                                 <p>{lead.outreach.phone || 'No current phone'}</p>
                                 {lead.outreach.phone_conflict && (
@@ -349,13 +366,30 @@ export default function ActivityPanel({
                             <>
                                 <div className="grid grid-cols-2 gap-3">
                                     {field('direction', 'Direction', {
-                                        options: [
-                                            ['outbound', 'Outbound'],
-                                            ['inbound', 'Inbound'],
-                                        ],
+                                        disabled: blocked,
+                                        options: blocked
+                                            ? [['inbound', 'Inbound']]
+                                            : [
+                                                  ['outbound', 'Outbound'],
+                                                  ['inbound', 'Inbound'],
+                                              ],
                                     })}
-                                    {field('participant_id', 'Performed by', { options: choices })}
+                                    {field(
+                                        'participant_id',
+                                        action === 'email'
+                                            ? data.direction === 'inbound'
+                                                ? 'To (staff)'
+                                                : 'From (staff)'
+                                            : 'Performed by',
+                                        { options: choices },
+                                    )}
                                 </div>
+                                {action === 'email' && (
+                                    <p className="text-[13px] wrap-anywhere">
+                                        {data.direction === 'inbound' ? 'From' : 'To'}{' '}
+                                        {lead.outreach.name || lead.name}
+                                    </p>
+                                )}
                                 <p className="text-[13px] text-muted">
                                     Recorded by {props.auth.user.name} · {timezone.replaceAll('_', ' ')}
                                 </p>
@@ -379,7 +413,7 @@ export default function ActivityPanel({
                                         ...(data.outcome === 'No answer'
                                             ? [['', 'Choose next step']]
                                             : [['none', 'No callback']]),
-                                        ['callback', 'Schedule callback'],
+                                        ...(!blocked ? [['callback', 'Schedule callback']] : []),
                                         ['stop', 'Stop attempts'],
                                     ],
                                 })}
@@ -391,11 +425,13 @@ export default function ActivityPanel({
                         {action === 'schedule' && (
                             <>
                                 {field('kind', 'Activity type', {
-                                    options: [
-                                        ['task', 'Task'],
-                                        ['call', 'Call'],
-                                    ],
-                                    disabled: cold,
+                                    options: blocked
+                                        ? [['task', 'Internal task']]
+                                        : [
+                                              ['task', 'Task'],
+                                              ['call', 'Call'],
+                                          ],
+                                    disabled: cold || blocked,
                                 })}
                                 {field('subject', 'Subject', { maxLength: 200 })}
                                 {schedule}
@@ -427,7 +463,7 @@ export default function ActivityPanel({
                     <button
                         className={'btn ' + (action === 'cancel' ? 'btn-danger' : 'btn-primary')}
                         type="submit"
-                        disabled={processing || !!stale || missingPhone}
+                        disabled={processing || !!stale || missingPhone || prohibited}
                     >
                         {processing && <LoaderCircle className="animate-spin" size={16} />}
                         {action === 'cancel' ? 'Cancel task' : 'Save'}

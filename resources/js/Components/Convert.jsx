@@ -3,6 +3,7 @@ import { useForm, usePage } from '@inertiajs/react';
 import { ArrowUpRight, Check, BriefcaseBusiness } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Dialog, FormErrors, pretty } from '@/Components/Common';
+import DirectoryNotice from '@/Components/DirectoryNotice';
 
 export default function Convert({ lead, onClose }) {
     const [preview, setPreview] = useState(null);
@@ -60,7 +61,7 @@ function phoneDigits(value) {
 }
 
 function ConversionForm({ lead, contacts, review, tasks, recent, onClose }) {
-    const { services, generation, timezone } = usePage().props;
+    const { services, brokers, generation, timezone } = usePage().props;
     const candidates = services.filter((item) => item.active);
     const suggested = (service, person = lead) =>
         service ? (person.name + ' · ' + service.name).slice(0, 200) : '';
@@ -97,7 +98,7 @@ function ConversionForm({ lead, contacts, review, tasks, recent, onClose }) {
     }
     function submit(event) {
         event.preventDefault();
-        if (processing || stale || !data.choice) return;
+        if (processing || stale || !data.choice || !service) return;
         form.transform((fields) => ({
             ...fields,
             company: fields.choice === 'reuse' ? null : fields.company,
@@ -138,7 +139,12 @@ function ConversionForm({ lead, contacts, review, tasks, recent, onClose }) {
                             </div>
                             <div>
                                 <dt className="text-muted">Referred by</dt>
-                                <dd className="wrap-anywhere">{lead.broker?.name ?? '—'}</dd>
+                                <dd className="wrap-anywhere">
+                                    {lead.broker?.name ?? '—'}
+                                    {brokers.some((item) => item.id === lead.broker?.id && !item.active)
+                                        ? ' (archived)'
+                                        : ''}
+                                </dd>
                             </div>
                             <div>
                                 <dt className="text-muted">Owner</dt>
@@ -186,10 +192,16 @@ function ConversionForm({ lead, contacts, review, tasks, recent, onClose }) {
                                         type="radio"
                                         className="mt-1 accent-brand"
                                         checked={item.id === data.contact_id}
+                                        disabled={!!linked?.do_not_contact_at && item.id !== linked.id}
                                         onChange={() => choose(item)}
                                     />
                                     <span className="min-w-0 flex-1 wrap-anywhere">
                                         <strong>Reuse {item.name}</strong>
+                                        {item.do_not_contact_at && (
+                                            <strong className="ml-2 text-xs text-red-800">
+                                                Do not contact
+                                            </strong>
+                                        )}
                                         {item.id === lead.contact_id && (
                                             <span className="ml-2 text-xs text-brand">Linked</span>
                                         )}
@@ -231,13 +243,16 @@ function ConversionForm({ lead, contacts, review, tasks, recent, onClose }) {
                                 data-focus={!contacts.length ? true : undefined}
                                 type="radio"
                                 className="mt-1 accent-brand"
+                                disabled={!!linked?.do_not_contact_at}
                                 checked={data.choice === 'new'}
                                 onChange={() => choose()}
                             />
                             <span>
                                 <strong>Create a new contact</strong>
                                 <span className="mt-0.5 block text-xs text-muted">
-                                    Use the name, email and phone from this inquiry.
+                                    {linked?.do_not_contact_at
+                                        ? 'Keep this inquiry linked to preserve the customer’s contact preference.'
+                                        : 'Use the name, email and phone from this inquiry.'}
                                 </span>
                             </span>
                         </label>
@@ -259,35 +274,44 @@ function ConversionForm({ lead, contacts, review, tasks, recent, onClose }) {
                             />
                         </label>
                     )}
-                    <label className="block">
-                        <span className="label">Service</span>
-                        <select
-                            className="field"
-                            value={data.service_id}
-                            required
-                            aria-invalid={!!errors.service_id}
-                            aria-describedby={errors.service_id ? 'conversion-errors' : undefined}
-                            onChange={(e) => {
-                                const value = e.target.value;
-                                const next = candidates.find((item) => item.id === Number(value));
-                                form.setData((prev) => ({
-                                    ...prev,
-                                    service_id: value,
-                                    name:
-                                        !prev.name || prev.name === suggested(service, match)
-                                            ? suggested(next, match)
-                                            : prev.name,
-                                }));
-                            }}
-                        >
-                            <option value="">Select a service</option>
-                            {candidates.map((item) => (
-                                <option key={item.id} value={item.id}>
-                                    {item.name}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
+                    {lead.service && !initial && (
+                        <p className="text-[13px] text-muted wrap-anywhere">
+                            Original interest · {lead.service.name} (archived)
+                        </p>
+                    )}
+                    {!candidates.length ? (
+                        <DirectoryNotice conversion />
+                    ) : (
+                        <label className="block">
+                            <span className="label">Service</span>
+                            <select
+                                className="field"
+                                value={data.service_id}
+                                required
+                                aria-invalid={!!errors.service_id}
+                                aria-describedby={errors.service_id ? 'conversion-errors' : undefined}
+                                onChange={(e) => {
+                                    const value = e.target.value;
+                                    const next = candidates.find((item) => item.id === Number(value));
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        service_id: value,
+                                        name:
+                                            !prev.name || prev.name === suggested(service, match)
+                                                ? suggested(next, match)
+                                                : prev.name,
+                                    }));
+                                }}
+                            >
+                                <option value="">Select a service</option>
+                                {candidates.map((item) => (
+                                    <option key={item.id} value={item.id}>
+                                        {item.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                    )}
                     <label className="block">
                         <span className="label">Deal name</span>
                         <input

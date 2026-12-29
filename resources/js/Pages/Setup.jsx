@@ -1,7 +1,8 @@
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Handshake, Layers3, Pencil, Plus, RotateCcw } from 'lucide-react';
 import { Dialog, FormErrors } from '@/Components/Common';
+import { notifyDirectoryChange } from '@/Components/DirectoryNotice';
 
 function EditEntry({ directory, entry, onClose }) {
     const { generation } = usePage().props;
@@ -11,7 +12,10 @@ function EditEntry({ directory, entry, onClose }) {
         e.preventDefault();
         form.submit(entry ? 'patch' : 'post', '/setup/' + directory + (entry ? '/' + entry.id : ''), {
             preserveScroll: true,
-            onSuccess: onClose,
+            onSuccess: () => {
+                onClose();
+                notifyDirectoryChange();
+            },
         });
     }
     return (
@@ -110,6 +114,12 @@ export default function Setup({ canResetDemo }) {
     const { brokers, services } = usePage().props;
     const [edit, setEdit] = useState();
     const [reset, setReset] = useState(false);
+    useEffect(() => {
+        const section = window.location.hash.slice(1);
+        if (section === 'services' || section === 'brokers') {
+            document.getElementById(section)?.scrollIntoView();
+        }
+    }, []);
     return (
         <>
             <Head title="Setup" />
@@ -124,7 +134,11 @@ export default function Setup({ canResetDemo }) {
                 ].map(([title, entries, Icon]) => {
                     const directory = title.toLowerCase();
                     return (
-                        <section key={directory} className="panel divide-y">
+                        <section
+                            key={directory}
+                            id={directory}
+                            className="panel scroll-mt-20 divide-y target:ring-2 target:ring-brand"
+                        >
                             <header className="flex items-center justify-between gap-2 px-4 py-3">
                                 <h2 className="flex items-center gap-2 text-base font-semibold">
                                     <Icon className="text-brand" size={18} />
@@ -135,6 +149,16 @@ export default function Setup({ canResetDemo }) {
                                     Add {directory.slice(0, -1)}
                                 </button>
                             </header>
+                            {!entries.some((entry) => entry.active) && (
+                                <p className="bg-amber-50 px-4 py-3 text-[13px] text-amber-950">
+                                    {entries.length
+                                        ? 'All ' + directory + ' are archived. Edit an entry to reactivate it'
+                                        : 'Add your first ' + directory.slice(0, -1)}
+                                    {directory === 'brokers'
+                                        ? ' to accept broker referrals.'
+                                        : ' to convert leads into deals.'}
+                                </p>
+                            )}
                             {entries.map((entry) => (
                                 <div key={entry.id} className="flex items-center gap-2 px-4 py-2">
                                     <span className="mr-auto wrap-anywhere">{entry.name}</span>

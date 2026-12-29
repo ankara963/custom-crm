@@ -57,7 +57,7 @@ class OutlookRequest extends FormRequest
         ];
 
         return $write + match ($operation) {
-            'check' => [],
+            'check', 'sync' => [],
             'events', 'folders' => $page,
             'messages' => $page + ['folder_id' => ['nullable', ...$id]],
             'message', 'delete-message', 'send-draft' => $message,

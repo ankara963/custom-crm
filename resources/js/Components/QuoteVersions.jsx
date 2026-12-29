@@ -8,6 +8,7 @@ export const money = (cents) => currency.format(cents / 100);
 export const quoteLabels = {
     accepted: 'Accepted',
     given: 'Given / awaiting decision',
+    declined: 'Declined',
     draft: 'Draft',
     superseded: 'Superseded / read-only',
 };
@@ -17,6 +18,7 @@ export function QuoteBadge({ quote }) {
     const tone = {
         accepted: 'bg-emerald-50 text-emerald-800',
         given: 'bg-sky-50 text-sky-900',
+        declined: 'bg-rose-50 text-rose-900',
         draft: 'bg-slate-100 text-slate-700',
         superseded: 'bg-stone-100 text-muted',
     };

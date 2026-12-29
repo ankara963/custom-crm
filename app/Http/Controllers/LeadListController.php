@@ -28,7 +28,7 @@ class LeadListController extends Controller
         $lastPage = max(1, (int) ceil($total / $state['per_page']));
         $page = min($lastPage, $state['page']);
 
-        $rows = $query->with([Outreach::CONTACT, 'deal:id,lead_id', 'owner:id,name', 'creator:id,name', 'service:id,name', 'broker:id,name'])
+        $rows = $query->with([Outreach::CONTACT, 'deal:id,lead_id,follow_up_status,follow_up_at', 'owner:id,name', 'creator:id,name', 'service:id,name', 'broker:id,name'])
             ->when($state['sort'] === 'next_action_date', fn ($q) => $q->orderByRaw('next_action_date is null'))
             ->orderBy($state['sort'], $state['direction'])
             ->orderBy('id', $state['direction'])
@@ -36,7 +36,7 @@ class LeadListController extends Controller
             ->get()
             ->map(fn (Lead $lead) => [
                 ...$lead->only(['id', 'name', 'source', 'stage', 'next_action']),
-                ...Arr::only(Outreach::for($lead), ['email', 'phone']),
+                ...Arr::only(Outreach::for($lead), ['email', 'phone', 'do_not_contact']),
                 'contact_id' => $lead->contact_id, 'deal_id' => $lead->deal?->id,
                 'parked' => $lead->parked_at !== null,
                 'next_action_date' => $lead->next_action_date?->toDateString(),
@@ -50,6 +50,7 @@ class LeadListController extends Controller
         return Inertia::render('Leads/Index', [
             'leads' => $rows,
             'total' => $total,
+            'hasConverted' => ! $total && $state['filters']['view'] === 'open' && Lead::whereNotNull('converted_at')->exists(),
             'hasLeads' => $total > 0 || Lead::query()->exists(),
             'lastPage' => $lastPage,
             'criteria' => [...$state, 'page' => $page, 'saved' => $saved?->id],

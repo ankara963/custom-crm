@@ -41,7 +41,8 @@ class SampleFile extends Model
         $query->where('contact_id', $contact->id)
             ->whereIn('category', array_keys(SampleCatalog::categories($actor)))
             ->where(function (Builder $scope) use ($contact): void {
-                $scope->whereNull('deal_id')->orWhereHas('deal', fn (Builder $deal) => $deal->where('contact_id', $contact->id)->whereHas('lead'));
+                $scope->whereNull('deal_id')->orWhereHas('deal', fn (Builder $deal) => $deal->where('contact_id', $contact->id)
+                    ->whereHas('lead', fn (Builder $lead) => $lead->where('contact_id', $contact->id)));
             })
             ->where(function (Builder $scope) use ($actor, $contact): void {
                 $scope->where(fn (Builder $sample) => $sample->where('source', 'sample')->whereNull('invoice_id')->whereIn('template', array_keys(SampleCatalog::templates($actor))))

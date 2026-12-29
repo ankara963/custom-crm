@@ -29,6 +29,14 @@ return [
     */
 
     'disks' => [
+        'client-documents' => [
+            'driver' => 'local',
+            'root' => env('CRM_DOCUMENT_ROOT', storage_path('app/client-documents')),
+            'visibility' => 'private',
+            'serve' => false,
+            'throw' => false,
+            'report' => false,
+        ],
 
         'local' => [
             'driver' => 'local',

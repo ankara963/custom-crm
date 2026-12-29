@@ -1,12 +1,13 @@
 import { Head, Link, usePage } from '@inertiajs/react';
-import { Download, ArrowUpRight, CheckCircle2, CalendarDays } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, CalendarDays } from 'lucide-react';
+import InvoiceDownload from '@/Components/InvoiceDownload';
 import { Back, pretty, Stage } from '@/Components/Common';
 import { money } from '@/Components/QuoteVersions';
+import { rowName } from '@/Pages/Quotes/terms';
 import { AllocationWarning, BillingActions, PaymentStatus } from '@/Components/BillingActions';
 
 function Schedule({ invoice }) {
     const { today, timezone } = usePage().props;
-    const labels = { full: 'Pay in full', deposit: 'Deposit', installment: 'Installment' };
     return (
         <section className="panel min-w-0 overflow-hidden">
             <h2 className="px-5 py-4 text-base font-semibold">Payment schedule</h2>
@@ -20,12 +21,12 @@ function Schedule({ invoice }) {
                     </tr>
                 </thead>
                 <tbody>
-                    {invoice.dues.map((row) => (
+                    {invoice.dues.map((row, index) => (
                         <tr className="border-t" key={row.id}>
                             <th scope="row" className="p-3 text-left font-medium sm:px-5">
                                 {pretty(row.due_date, timezone)}
                                 <span className="mt-1 block text-xs font-normal text-muted">
-                                    {row.position} · {labels[row.kind]}
+                                    {rowName(row, index, invoice.dues)}
                                 </span>
                             </th>
                             <td className="wrap-anywhere">{money(row.amount_cents)}</td>
@@ -46,7 +47,8 @@ function Schedule({ invoice }) {
     );
 }
 
-function Receipts({ receipts }) {
+function Receipts({ receipts, dues }) {
+    const labels = new Map(dues.map((row, index) => [row.position, rowName(row, index, dues)]));
     const { timezone } = usePage().props;
     return (
         <section id="payment-history" className="panel scroll-mt-20 divide-y">
@@ -68,7 +70,7 @@ function Receipts({ receipts }) {
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-brand">
                         {row.allocations.map((item) => (
                             <span key={item.position}>
-                                Row {item.position} · {money(item.amount_cents)}
+                                {labels.get(item.position)} · {money(item.amount_cents)}
                             </span>
                         ))}
                     </div>
@@ -106,10 +108,10 @@ export default function Show({ invoice, billing, signature, job }) {
                     </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                    <a className="btn" href={'/invoices/' + invoice.id + '/pdf?generation=' + generation}>
-                        <Download size={15} />
-                        Download PDF
-                    </a>
+                    <InvoiceDownload
+                        href={'/invoices/' + invoice.id + '/pdf?generation=' + generation}
+                        number={invoice.number}
+                    />
                     <BillingActions billing={billing} link={false} />
                 </div>
             </header>
@@ -136,7 +138,7 @@ export default function Show({ invoice, billing, signature, job }) {
             <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
                 <div className="min-w-0 space-y-5">
                     <Schedule invoice={invoice} />
-                    <Receipts receipts={invoice.receipts} />
+                    <Receipts receipts={invoice.receipts} dues={invoice.dues} />
                 </div>
                 <aside className="panel min-w-0 divide-y overflow-hidden">
                     <div className="flex items-start gap-3 bg-emerald-50/60 p-5 text-brand">
@@ -180,7 +182,7 @@ export default function Show({ invoice, billing, signature, job }) {
                                 href={'/deals/' + job.id + back}
                                 className="font-medium text-brand hover:underline"
                             >
-                                Open deal ↗
+                                {billing.stage === 'Closed' ? 'View handoff' : 'Open deal'} ↗
                             </Link>
                             <Stage lead={billing} />
                         </div>

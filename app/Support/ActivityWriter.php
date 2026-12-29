@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\Interaction;
 use App\Models\Lead;
+use App\Models\LiveCall;
 use App\Models\Task;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -28,7 +29,13 @@ final readonly class ActivityWriter
         if ($this->lead->parked_at && ($data['kind'] ?? null) !== 'note') {
             throw ValidationException::withMessages(['revision' => 'This inquiry is parked. Restore it before working on activities.']);
         }
-        if (($data['cold'] ?? false) && ($data['kind'] !== 'call' || ! ActivityQueue::coldCalls()->whereKey($this->lead->id)->exists())) {
+        // Even an inbound log could consume a deferred callback if attached to that task.
+        if ($task?->kind === 'call' || $task?->sales_follow_up || ($data['direction'] ?? null) === 'outbound') {
+            SalesOutreach::ensureAllowed($this->lead);
+        }
+        if (($data['cold'] ?? false) && ($data['kind'] !== 'call'
+            || ! ActivityQueue::coldCalls()->whereKey($this->lead->id)->exists()
+            || LiveCall::activeFor($this->lead)->exists())) {
             $this->stale('This inquiry is no longer available for a first call.');
         }
 
@@ -59,6 +66,9 @@ final readonly class ActivityWriter
         $task = $this->lead->tasks()->lockForUpdate()->findOrFail($id);
         if ($task->state !== 'open' || (int) $task->revision !== $revision) {
             $this->stale('This task changed. Its current state is '.$task->state.'.');
+        }
+        if ($task->kind === 'call' && LiveCall::current()->where('task_id', $task->id)->whereNull('ended_at')->exists()) {
+            $this->stale('This callback is already in progress.');
         }
 
         return $task;
@@ -96,9 +106,20 @@ final readonly class ActivityWriter
             'recorded_by' => $this->actor->id, 'origin' => $preview ? 'simulated' : 'manual',
             'created_at' => $this->now->utc(), 'updated_at' => $this->now->utc(),
         ]);
+        $details = $preview;
+        if (! $note) {
+            $inbound = $interaction->direction === 'inbound';
+            $details[$inbound ? 'Recipient' : 'Sender'] = $participant->name;
+            // Snapshot both sides when logged. Preserve a simulated email's fictional destination.
+            $person = Outreach::for($this->lead);
+            $details[$inbound ? 'Sender' : 'Recipient'] ??= $person['name'] ?? $this->lead->name;
+            if ($interaction->kind === 'call') {
+                $details['Customer number'] = $person['phone'];
+            }
+        }
         History::record($this->lead, $this->actor, $interaction->kind, array_filter([
             'Origin' => $preview ? 'Simulated' : 'Manual',
-            ...$preview,
+            ...$details,
             'Outcome' => $interaction->outcome, 'Direction' => $interaction->direction,
             'Participant' => $participant?->name, 'Subject' => $interaction->subject,
             $note ? 'Note' : 'Summary' => $interaction->summary,

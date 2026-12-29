@@ -80,6 +80,13 @@ final class BillingWorkflow
             throw ValidationException::withMessages(['quote_id' => 'The selected version has changed. Review current terms before continuing.']);
         }
         $quote = QuoteWorkflow::currentGiven($deal, $quoteId);
+        if ($quote->declined_at) {
+            throw ValidationException::withMessages(['quote_id' => 'This quote was declined. Reopen the deal and give a revised quote before recording a sale.']);
+        }
+        if ($lead->stage === 'Pending') {
+            $lead->setRelation('deal', $deal);
+            SalesOutreach::ensureAllowed($lead);
+        }
         $invoice = $deal->invoice()->lockForUpdate()->first();
         $alreadyAccepted = $invoice && $deal->closed_at && $deal->accepted_quote_id === $quoteId
             && $invoice->quote_id === $quoteId && $invoice->total_cents === $deal->accepted_total_cents

@@ -1,5 +1,5 @@
 import { Head, Link, usePage } from '@inertiajs/react';
-import { Plus, Pencil, ArrowUpRight, Mail } from 'lucide-react';
+import { Plus, Pencil, ArrowUpRight } from 'lucide-react';
 import { useState } from 'react';
 import { Avatar, Back, Stage } from '@/Components/Common';
 import { useLeadForm } from '@/Components/Layout';
@@ -8,16 +8,26 @@ import QuoteVersions, { money } from '@/Components/QuoteVersions';
 import SampleFiles from '@/Components/SampleFiles';
 import { InvoiceStrip } from '@/Components/BillingActions';
 import EditContact from '@/Components/EditContact';
-import Timeline from '@/Components/Timeline';
+import Dialer from '@/Components/Dialer';
+import Timeline, { withProviderEvents } from '@/Components/Timeline';
+import FollowUp, { ComposeLink, FollowUpStatus } from '@/Components/FollowUp';
 
-export default function Related({ contact, broker, records, events, quotes, invoices = [] }) {
+export default function Related({
+    contact,
+    broker,
+    records,
+    events,
+    quotes,
+    invoices = [],
+    providerEvents = [],
+}) {
     const { openLead } = useLeadForm();
     const [edit, setEdit] = useState(false);
     const [timeline, setTimeline] = useState(false);
     const name = (contact || broker).name;
     const {
         url,
-        props: { auth, outreach },
+        props: { outreach },
     } = usePage();
     const jobs = records.filter((record) => record.deal);
     const inquiries = contact ? records.filter((record) => !record.deal) : records;
@@ -47,12 +57,8 @@ export default function Related({ contact, broker, records, events, quotes, invo
                 </div>
                 {contact && (
                     <div className="flex flex-wrap gap-2">
-                        {auth.canOutlook && outreach.email && (
-                            <Link className="btn" href={'/outlook?contact=' + contact.id}>
-                                <Mail size={15} />
-                                Compose in Outlook
-                            </Link>
-                        )}
+                        <Dialer records={records} events={providerEvents} />
+                        <ComposeLink outreach={outreach} href={'/outlook?contact=' + contact.id} />
                         <button className="btn" onClick={() => setEdit(true)}>
                             <Pencil size={15} />
                             Edit profile
@@ -64,6 +70,7 @@ export default function Related({ contact, broker, records, events, quotes, invo
                     </div>
                 )}
             </header>
+            {contact && <FollowUp contact={contact} outreach={outreach} />}
             {contact && (
                 <nav className="mb-5 flex gap-6 border-b" aria-label="Contact details">
                     {['Info', 'Timeline'].map((label, index) => (
@@ -79,7 +86,11 @@ export default function Related({ contact, broker, records, events, quotes, invo
                 </nav>
             )}
             {timeline ? (
-                <Timeline events={events} records={records} />
+                <Timeline
+                    events={withProviderEvents(events, providerEvents)}
+                    records={records}
+                    blocked={outreach.blocked}
+                />
             ) : (
                 <div className="space-y-5">
                     {contact && (
@@ -106,6 +117,7 @@ export default function Related({ contact, broker, records, events, quotes, invo
                                         </div>
                                     </div>
                                     <Stage lead={record} />
+                                    <FollowUpStatus deal={deal} />
                                     <span className="min-w-24 text-right font-semibold tabular-nums">
                                         {deal.current_quote ? money(deal.current_quote.amount_cents) : '—'}
                                     </span>

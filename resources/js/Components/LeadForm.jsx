@@ -1,6 +1,7 @@
 import { useForm, usePage } from '@inertiajs/react';
 import { ArrowUpRight, Check, ChevronDown, ChevronUp, LoaderCircle, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import DirectoryNotice from '@/Components/DirectoryNotice';
 
 const sources = { broker: 'Broker referral', direct: 'Direct', unknown: 'Unknown' };
 const active = (item) => item.active;
@@ -47,9 +48,9 @@ function useMatches(email, phone, lead) {
     return { result, retry: () => retry((n) => n + 1), pending: shouldCheck && !result };
 }
 
-function PossibleMatches({ form, lead }) {
+function PossibleMatches({ form, lead, matches }) {
     const { data } = form;
-    const { result, retry, pending } = useMatches(data.email, data.phone, lead);
+    const { result, retry, pending } = matches;
     const error = form.errors.contact_id;
     const choose = (id) => {
         form.setData((current) => ({ ...current, contact_id: id, separate: !id }));
@@ -88,6 +89,9 @@ function PossibleMatches({ form, lead }) {
                                 />
                                 <span className="min-w-0 flex-1">
                                     Link to <strong>{contact.name}</strong>
+                                    {contact.do_not_contact_at && (
+                                        <strong className="text-red-900"> · Do not contact</strong>
+                                    )}
                                     <span className="block text-xs break-words text-muted">
                                         {[contact.email, contact.phone].filter(Boolean).join(' · ')}
                                     </span>
@@ -197,7 +201,20 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
     }));
     const form = useForm(initial);
     const { data, errors, processing, isDirty } = form;
+    const matches = useMatches(data.email, data.phone, lead);
+    const linked =
+        contact?.id === data.contact_id
+            ? contact
+            : matches.result?.contacts?.find((person) => person.id === data.contact_id);
+    const blocked = lead?.outreach?.blocked || !!linked?.do_not_contact_at;
     const stale = errors.version || errors.generation || errors.request_key;
+    const referral = !lead && data.source === 'broker';
+    const activeBrokers = brokers.filter(active);
+    const saveDisabled =
+        processing ||
+        !!stale ||
+        (referral && !activeBrokers.length) ||
+        (blocked && data.next_action_type === 'call');
 
     useEffect(() => {
         const node = dialog.current;
@@ -241,7 +258,7 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
 
     function submit(event, again = false) {
         event.preventDefault();
-        if (processing || stale) return;
+        if (saveDisabled) return;
         form.transform((values) => ({ ...values, save_and_new: again }));
         form.submit(lead ? 'patch' : 'post', lead ? `/leads/${lead.id}` : '/leads', {
             preserveScroll: again || !!lead,
@@ -353,7 +370,7 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
                             Lead saved. Ready for the next inquiry.
                         </p>
                     )}
-                    <FormNotice error={errors.save} stale={stale} />
+                    <FormNotice error={errors.save || errors.outreach} stale={stale} />
                     {field('name', 'Full name *', {
                         ref: nameRef,
                         required: true,
@@ -380,7 +397,7 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
                             Enter an email or phone number. Use fictional details only.
                         </p>
                     </div>
-                    <PossibleMatches form={form} lead={lead} />
+                    <PossibleMatches form={form} lead={lead} matches={matches} />
                     {lead ? (
                         <div className="grid grid-cols-2 gap-3 rounded-lg bg-canvas p-3 text-sm">
                             <div>
@@ -421,10 +438,15 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
                                     </p>
                                 )}
                             </fieldset>
-                            <div className={data.source === 'broker' ? 'grid gap-3 sm:grid-cols-2' : ''}>
-                                {data.source === 'broker' &&
+                            <div
+                                className={
+                                    referral && activeBrokers.length ? 'grid gap-3 sm:grid-cols-2' : ''
+                                }
+                            >
+                                {referral &&
+                                    activeBrokers.length > 0 &&
                                     field('broker_id', 'Referred by *', {
-                                        items: brokers.filter(active),
+                                        items: activeBrokers,
                                         placeholder: 'Choose a broker',
                                     })}
                                 {field('owner_id', 'Owner *', {
@@ -434,11 +456,13 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
                             </div>
                         </>
                     )}
-                    {field('service_id', 'Service interest', {
-                        disabled: !!lead?.converted_at,
-                        items: services.filter((item) => active(item) || item.id === lead?.service_id),
-                        placeholder: 'No service selected',
-                    })}
+                    {!lead?.converted_at && <DirectoryNotice referral={referral} />}
+                    {(lead?.service_id || services.some(active)) &&
+                        field('service_id', 'Service interest', {
+                            disabled: !!lead?.converted_at,
+                            items: services.filter((item) => active(item) || item.id === lead?.service_id),
+                            placeholder: 'No service selected',
+                        })}
                     {!lead && (
                         <button
                             type="button"
@@ -458,7 +482,11 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
                                 maxLength: 4000,
                                 placeholder: 'What did the customer ask about?',
                             })}
-                            {lead?.next_task?.kind === 'call' ? (
+                            {lead?.next_task?.sales_follow_up && blocked ? (
+                                <p className="muted">
+                                    Resume follow-up on the deal before changing this reminder.
+                                </p>
+                            ) : lead?.next_task?.kind === 'call' ? (
                                 <p className="muted">Manage the scheduled call in Open Activities.</p>
                             ) : lead?.parked_at ? (
                                 <p className="muted">
@@ -466,6 +494,11 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
                                 </p>
                             ) : (
                                 <div className="grid gap-3 sm:grid-cols-2">
+                                    {blocked && (
+                                        <p className="text-[13px] text-amber-900 sm:col-span-2">
+                                            Outbound contact is paused. Only internal tasks can be scheduled.
+                                        </p>
+                                    )}
                                     {!lead && (
                                         <fieldset className="flex flex-wrap gap-4 sm:col-span-2">
                                             <legend className="label">Activity type</legend>
@@ -477,6 +510,7 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
                                                         type="radio"
                                                         value={kind}
                                                         checked={data.next_action_type === kind}
+                                                        disabled={blocked && kind === 'call'}
                                                         onChange={change}
                                                     />
                                                     {kind === 'call' ? 'Call' : 'Task'}
@@ -544,12 +578,12 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
                             type="button"
                             onClick={(event) => submit(event, true)}
                             className="btn"
-                            disabled={processing || !!stale}
+                            disabled={saveDisabled}
                         >
                             Save and new
                         </button>
                     )}
-                    <button type="submit" className="btn btn-primary" disabled={processing || !!stale}>
+                    <button type="submit" className="btn btn-primary" disabled={saveDisabled}>
                         {processing ? (
                             <LoaderCircle size={15} className="animate-spin" />
                         ) : (

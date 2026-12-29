@@ -45,7 +45,7 @@ final class NextAction
     public static function write(Lead $lead, ?string $subject, ?string $day, bool $new = false): ?Task
     {
         $current = $new ? null : $lead->nextTask()->lockForUpdate()->first();
-        if ($current && $current->kind === 'call') {
+        if ($current && ($current->kind === 'call' || $current->sales_follow_up)) {
             throw ValidationException::withMessages(['next_action' => 'Change this scheduled call from Open activities.']);
         }
         if (blank($subject)) {
