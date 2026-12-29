@@ -232,3 +232,12 @@ it('invalidates unsent drafts, interrupted sessions and old command keys on an a
         ->and(DemoCall::count())->toBe(0)
         ->and(EmailDraft::count())->toBe(0);
 });
+
+it('only exposes and accepts preview save failure controls in local and testing environments', function (): void {
+    $this->getJson('/leads/3/previews')->assertOk()->assertJsonPath('qa_controls', true);
+    config(['app.env' => 'production']);
+    $this->getJson('/leads/3/previews')->assertOk()->assertJsonPath('qa_controls', false);
+    $this->postJson('/leads/3/previews/draft', previewDraft(['simulate_failure' => true]))
+        ->assertUnprocessable()->assertJsonValidationErrors('simulate_failure');
+    $this->assertDatabaseCount('email_drafts', 0);
+});

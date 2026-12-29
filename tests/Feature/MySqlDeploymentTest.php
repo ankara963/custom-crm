@@ -165,7 +165,7 @@ it('keeps uploaded files and provider history scoped to the correct MySQL worksp
     config([
         'calling.adapter' => CallProvider::class, 'calling.account' => 'qa', 'calling.webhook_secret' => 'test-only',
         'services.outlook.url' => 'https://forwarder.test', 'services.outlook.key' => 'fake',
-        'services.outlook.mailbox' => 'qa-mailbox',
+        'services.outlook.mailbox' => 'qa-mailbox', 'services.outlook.address' => 'shared@example.test',
     ]);
     $admin = User::where('demo_account', 'alex')->sole();
     $this->actingAs($admin);
@@ -190,7 +190,7 @@ it('keeps uploaded files and provider history scoped to the correct MySQL worksp
     $this->postJson("/calls/{$call}/end", $action())->assertOk()->assertJsonPath('call.state', 'completed');
     $this->getJson('/outlook/api/check')->assertOk();
     $send = [
-        'to' => [$contact->email], 'subject' => 'QA', 'body' => 'Synthetic message',
+        'from' => 'shared@example.test', 'to' => [$contact->email], 'subject' => 'QA', 'body' => 'Synthetic message',
         'outreach' => ['lead_id' => $lead->id, 'version' => $version],
         'request_key' => (string) Str::uuid(), 'confirmed' => true,
     ];

@@ -1,4 +1,4 @@
-import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, useForm, usePage, useRemember } from '@inertiajs/react';
 import { useState, useEffect } from 'react';
 import {
     ArrowRight,
@@ -28,7 +28,9 @@ import ActivityPanel, { TaskActions } from '@/Components/ActivityPanel';
 import Timeline, { CommunicationByline, withProviderEvents } from '@/Components/Timeline';
 import Convert from '@/Components/Convert';
 import MoveDeal, { DealReview } from '@/Components/MoveDeal';
-import FollowUp, { ComposeLink } from '@/Components/FollowUp';
+import FollowUp from '@/Components/FollowUp';
+import RecordEmailAction, { emailTarget } from '@/Components/RecordEmailAction';
+import RecordEmails from '@/Components/RecordEmails';
 import QuoteVersions, { money } from '@/Components/QuoteVersions';
 import { requestKey } from '@/Components/LeadForm';
 
@@ -586,7 +588,7 @@ function RelatedWork({ lead, deal, related, quotes, back, showActivities }) {
     );
 }
 
-export default function Show({ lead: inquiry, deal, related, quotes, providerEvents = [] }) {
+export default function Show({ lead: inquiry, deal, related, quotes, emailContext, providerEvents = [] }) {
     const lead = {
         ...inquiry,
         events: withProviderEvents(inquiry.events, providerEvents),
@@ -608,7 +610,7 @@ export default function Show({ lead: inquiry, deal, related, quotes, providerEve
     };
     const {
         url,
-        props: { timezone },
+        props: { timezone, auth, generation },
     } = usePage();
     const search = new URL(url, location.origin).searchParams;
     const selected = lead.tasks.find((t) => t.id === Number(search.get('task')));
@@ -621,7 +623,10 @@ export default function Show({ lead: inquiry, deal, related, quotes, providerEve
     );
     const { openLead } = useLeadForm();
     const [action, setAction] = useState(null);
-    const [tab, setTab] = useState('Info');
+    const [tab, setTab] = useRemember(
+        'Info',
+        ['record-tab', generation, auth.user.id, lead.id, deal?.id].join('/'),
+    );
     const active = !lead.parked_at;
     const { blocked } = lead.outreach;
     const paused = ['declined', 'postponed'].includes(deal?.follow_up_status);
@@ -639,6 +644,7 @@ export default function Show({ lead: inquiry, deal, related, quotes, providerEve
     const tabs = [
         ['Info', UserRound],
         ['Timeline', History],
+        ['Emails', Mail],
         ['Related', ListTree],
     ];
     const openCalls = lead.tasks.filter((t) => !blocked && t.kind === 'call' && t.state === 'open');
@@ -647,7 +653,6 @@ export default function Show({ lead: inquiry, deal, related, quotes, providerEve
     const buttons = [
         ['note', 'Add note', Plus],
         ['call', 'Log call', Phone],
-        ['email', 'Log past email', Mail],
         ['schedule', 'Schedule', CalendarPlus],
     ];
     useEffect(() => {
@@ -688,7 +693,6 @@ export default function Show({ lead: inquiry, deal, related, quotes, providerEve
                     </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                    <ComposeLink outreach={lead.outreach} href={'/outlook?lead=' + lead.id} />
                     {!lead.converted_at && (
                         <button className="btn" onClick={() => setAction(active ? 'park' : 'restore')}>
                             {active ? <PauseCircle size={16} /> : <Play size={15} />}
@@ -837,6 +841,9 @@ export default function Show({ lead: inquiry, deal, related, quotes, providerEve
                                 {label}
                             </button>
                         ))}
+                    {tab !== 'Emails' && active && (
+                        <RecordEmailAction outreach={emailTarget({ ...lead, deal: deal || lead.deal })} />
+                    )}
                     <Dialer records={[lead]} events={providerEvents} task={callTask} />
                     {active && <CommunicationPreviews lead={lead} task={callTask} />}
                     {deal && (
@@ -903,7 +910,17 @@ export default function Show({ lead: inquiry, deal, related, quotes, providerEve
                     />
                 </div>
             )}
-            {tab === 'Timeline' && <Timeline events={lead.events} customer={lead.name} blocked={blocked} />}
+            {tab === 'Timeline' && (
+                <Timeline events={lead.events} customer={lead.name} blocked={blocked || !active} />
+            )}
+            {tab === 'Emails' && (
+                <RecordEmails
+                    current={lead}
+                    records={[{ ...lead, deal: deal || lead.deal }, ...related]}
+                    contact={emailContext?.contact}
+                    events={withProviderEvents(lead.events, emailContext?.otherEvents ?? [])}
+                />
+            )}
             {tab === 'Related' && (
                 <RelatedWork
                     lead={lead}

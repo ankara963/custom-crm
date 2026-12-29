@@ -7,6 +7,8 @@ use App\Models\Lead;
 use App\Models\LeadEvent;
 use App\Models\Service;
 use App\Models\User;
+use App\Support\OutlookHistory;
+use App\Support\Outreach;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -187,4 +189,62 @@ it('exposes the linked job paperwork on the source inquiry within the staff file
         ->missing('lead.deal.invoice.receipts')
         ->missing('lead.deal.files'));
     $this->get('/leads/4')->assertInertia(fn (Assert $page) => $page->where('lead.deal', null)->where('quotes', []));
+});
+
+it('scopes other email activity to the same contact without copying it into the deal timeline', function (): void {
+    $this->freezeTime();
+    $related = Lead::findOrFail(5);
+    $related->update(['contact_id' => 3]);
+    foreach ([3 => 'This job', 5 => 'Other inquiry', 6 => 'Another person'] as $id => $subject) {
+        LeadEvent::factory()->create([
+            'lead_id' => $id, 'actor_id' => $this->sam->id, 'type' => 'email',
+            'changes' => ['Subject' => $subject, 'Origin' => 'Manual'],
+        ]);
+    }
+    LeadEvent::factory()->create([
+        'lead_id' => 5, 'actor_id' => $this->sam->id, 'type' => 'note', 'changes' => ['Note' => 'Different activity'],
+    ]);
+    $history = app(OutlookHistory::class);
+    $history->begin(['lead_id' => 5, 'version' => Outreach::for($related)['version']], $this->alex);
+
+    foreach ([$this->alex, $this->sam] as $staff) {
+        $this->actingAs($staff);
+        foreach (['/leads/3', '/deals/3'] as $url) {
+            $page = $this->get($url)->assertOk();
+            $page->assertInertia(fn (Assert $props) => $props
+                ->where('emailContext.contact.contact_id', 3)
+                ->where('related.0.outreach.lead_id', 5)
+                ->where('related.0.outreach.email', 'jo@example.test')
+                ->has('providerEvents', 0));
+            $other = collect($page->inertiaProps('emailContext.otherEvents'));
+            expect($other->pluck('changes.Origin')->sort()->values()->all())
+                ->toBe($staff->is($this->alex) ? ['Manual', 'Outlook'] : ['Manual']);
+            expect($other->firstWhere('changes.Origin', 'Manual')['changes']['Subject'])->toBe('Other inquiry');
+            expect(collect($page->inertiaProps('lead.events'))->where('type', 'email')->pluck('changes.Subject')->all())->toBe(['This job']);
+        }
+        $this->get('/leads/6')->assertInertia(fn (Assert $props) => $props->where('emailContext', null));
+    }
+});
+
+it('keeps contact-only Outlook records off the deal and checks duplicate address opt-outs without merging the histories', function (): void {
+    $this->freezeTime();
+    $this->actingAs($this->alex);
+    $person = Contact::findOrFail(3);
+    $history = app(OutlookHistory::class);
+    $history->begin(['contact_id' => 3, 'version' => Outreach::for($person)['version']], $this->alex);
+    Contact::findOrFail(2)->forceFill(['email' => $person->email, 'do_not_contact_at' => now()])->save();
+
+    $this->get('/deals/3')->assertInertia(fn (Assert $props) => $props
+        ->where('emailRestricted', true)
+        ->has('providerEvents', 0)
+        ->has('emailContext.otherEvents', 1)
+        ->where('emailContext.otherEvents.0.contact_id', 3)
+        ->where('emailContext.otherEvents.0.lead_id', null)
+        ->where('emailContext.otherEvents.0.deal_id', null)
+        ->where('emailContext.otherEvents.0.previewable', false));
+    $this->get('/contacts/3')->assertInertia(fn (Assert $props) => $props
+        ->where('emailRestricted', true)->has('providerEvents', 1));
+    $this->get('/contacts/2')->assertInertia(fn (Assert $props) => $props->has('providerEvents', 0));
+    config(['services.outlook.mailbox' => 'other-mailbox']);
+    $this->get('/deals/3')->assertInertia(fn (Assert $props) => $props->has('emailContext.otherEvents', 0));
 });

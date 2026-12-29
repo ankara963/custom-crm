@@ -3,7 +3,6 @@ import { CalendarDays, CheckCircle2, Inbox, LoaderCircle, Plug, RefreshCw } from
 import { useEffect, useState } from 'react';
 import OutlookCalendar from '@/Components/OutlookCalendar';
 import OutlookMail from '@/Components/OutlookMail';
-import { pretty } from '@/Components/Common';
 import { outlook } from '@/Components/outlook';
 
 function Connection({ issue, retry }) {
@@ -39,13 +38,7 @@ function Connection({ issue, retry }) {
     );
 }
 
-export default function Outlook({ recipient, outreach, reply, tab, timezone, today }) {
-    const calendarDate = new Date().toLocaleDateString('en-US', {
-        timeZone: timezone,
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-    });
+export default function Outlook({ recipient, outreach, reply, tab, timezone }) {
     const [attempt, setAttempt] = useState(0);
     const [state, setState] = useState(null);
     useEffect(() => {
@@ -77,11 +70,10 @@ export default function Outlook({ recipient, outreach, reply, tab, timezone, tod
                     </div>
                     <p className="mt-1.5 text-[13px] text-muted">
                         {state?.connected
-                            ? 'Messages and calendar changes go to the shared Outlook account.'
+                            ? state.from
+                                ? 'Live Outlook · ' + state.from
+                                : 'Live Outlook · Set the shared mailbox address to enable sending.'
                             : 'Shared mail and calendar · Admin access'}
-                    </p>
-                    <p className="mt-1 text-xs text-muted">
-                        Real calendar · {calendarDate} · CRM date · {pretty(today, timezone)}
                     </p>
                 </div>
                 {state?.connected && (
@@ -124,7 +116,8 @@ export default function Outlook({ recipient, outreach, reply, tab, timezone, tod
                 <OutlookCalendar timezone={timezone} />
             ) : (
                 <OutlookMail
-                    key={reply || outreach?.version || 'mail'}
+                    key={state.account || 'mail'}
+                    mailbox={state}
                     recipient={recipient}
                     outreach={outreach}
                     reply={reply}

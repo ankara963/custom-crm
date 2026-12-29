@@ -33,6 +33,8 @@ export const test = base.extend({
             OUTLOOK_FORWARDER_BASE_URL: '',
             OUTLOOK_FORWARDER_API_KEY: '',
             OUTLOOK_MAILBOX_ID: '',
+            OUTLOOK_MAILBOX_ADDRESS: '',
+            OUTLOOK_MAILBOX_ALIASES: '',
             CRM_DOCUMENT_ROOT: join(dir, 'private-documents'),
             CRM_DOCUMENT_MAX_KB: '5120',
             CALLING_ADAPTER: testCalling ? 'Tests\\Fakes\\CallProvider' : '',

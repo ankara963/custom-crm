@@ -309,7 +309,14 @@ export default function ActivityPanel({
                             </>
                         )}
                         {action === 'email' && (
-                            <p className="wrap-anywhere">{lead.outreach.email || 'No current email'}</p>
+                            <div className="wrap-anywhere">
+                                <p>{lead.outreach.email || 'No current email'}</p>
+                                <p>
+                                    {lead.deal
+                                        ? 'Deal #' + lead.deal.id + ' · ' + lead.deal.name
+                                        : 'Lead #' + lead.id}
+                                </p>
+                            </div>
                         )}
                         {last && (
                             <p>

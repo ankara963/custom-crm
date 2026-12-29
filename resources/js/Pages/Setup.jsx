@@ -110,7 +110,7 @@ function Reset({ onClose }) {
     );
 }
 
-export default function Setup({ canResetDemo }) {
+export default function Setup({ canResetDemo, outlookSender }) {
     const { brokers, services } = usePage().props;
     const [edit, setEdit] = useState();
     const [reset, setReset] = useState(false);
@@ -180,6 +180,11 @@ export default function Setup({ canResetDemo }) {
             </div>
             <section id="outlook" className="panel mt-6 scroll-mt-24 space-y-3 p-5 wrap-anywhere">
                 <h2 className="text-base font-semibold">Shared Outlook mailbox</h2>
+                <p className="text-sm font-medium">
+                    {outlookSender
+                        ? <>Configured sender · <bdi>{outlookSender}</bdi></>
+                        : 'No valid sender address. Sending and saving shared drafts are disabled.'}
+                </p>
                 <ol className="list-decimal space-y-2 pl-5 text-muted marker:font-semibold marker:text-brand">
                     <li>Connect the Outlook account in the forwarding app and create a private CRM key.</li>
                     <li>
@@ -187,6 +192,12 @@ export default function Setup({ canResetDemo }) {
                         in the server’s <code>.env</code> file. Keep the key private.
                     </li>
                     <li>
+                        Set <code>OUTLOOK_MAILBOX_ADDRESS</code> to the connected account’s primary address
+                        and <code>OUTLOOK_MAILBOX_ALIASES</code> to its other addresses, separated by commas.
+                        Check these in the forwarding app. The connection test only verifies read access.
+                    </li>
+                    <li>
+                        Set a unique <code>OUTLOOK_MAILBOX_ID</code> per account. Keep it when rotating keys.
                         Run <code>php artisan config:clear</code>, then open Outlook to verify the connection.
                     </li>
                 </ol>

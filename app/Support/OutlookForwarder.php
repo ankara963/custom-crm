@@ -33,6 +33,16 @@ final class OutlookForwarder
         return parse_url($base, PHP_URL_PATH) === null ? $base.'/api/public/outlook' : $base;
     }
 
+    /** The forwarder allows mail operations but does not expose the Graph profile endpoint. */
+    public function identity(): array
+    {
+        $primary = ContactKeys::email(config('services.outlook.address'));
+        $aliases = array_map(ContactKeys::email(...), config('services.outlook.aliases', []));
+        $valid = static fn (?string $address): bool => (bool) filter_var($address, FILTER_VALIDATE_EMAIL, FILTER_FLAG_EMAIL_UNICODE);
+
+        return ['from' => $valid($primary) ? $primary : null, 'aliases' => array_values(array_unique(array_filter($aliases, $valid)))];
+    }
+
     public function accountKey(): string
     {
         $identity = trim((string) config('services.outlook.mailbox')) ?: config('services.outlook.key');
@@ -147,7 +157,7 @@ final class OutlookForwarder
             throw OutlookException::unconfirmed(false, 'invalid_response');
         }
 
-        return Crypt::encryptString(json_encode(['resource' => $this->baseUrl().$path, 'query' => $query], JSON_THROW_ON_ERROR));
+        return Crypt::encryptString(json_encode(['account' => $this->accountKey(), 'resource' => $this->baseUrl().$path, 'query' => $query], JSON_THROW_ON_ERROR));
     }
 
     private function pageQuery(string $method, string $path, #[\SensitiveParameter] string $cursor): string
@@ -158,7 +168,7 @@ final class OutlookForwarder
             $page = null;
         }
 
-        if ($method !== 'GET' || ($page['resource'] ?? null) !== $this->baseUrl().$path
+        if ($method !== 'GET' || ($page['account'] ?? null) !== $this->accountKey() || ($page['resource'] ?? null) !== $this->baseUrl().$path
             || ! is_string($page['query'] ?? null) || base64_decode($cursor, true) === false) {
             throw new OutlookException(422, 'invalid_cursor', 'This Outlook page is no longer valid. Refresh the list.');
         }

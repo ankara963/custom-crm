@@ -20,6 +20,7 @@ use App\Support\Outreach;
 use App\Support\QuoteView;
 use App\Support\ReportFilters;
 use App\Support\ReportQuery;
+use App\Support\SalesOutreach;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
@@ -86,6 +87,31 @@ class WorkspaceController extends Controller
         return [...CallHistory::forRecord($record), ...OutlookHistory::forRecord($record)];
     }
 
+    private function attachOutreach(Lead $lead, Contact $contact): void
+    {
+        $lead->setRelation('contact', $contact);
+        $lead->setAttribute('outreach', Outreach::for($lead));
+        $lead->unsetRelation('contact');
+    }
+
+    /** @return array{contact:array,otherEvents:list<mixed>}|null */
+    private function emailContext(Lead $lead, Collection $related): ?array
+    {
+        if (! $lead->contact) {
+            return null;
+        }
+
+        $manualAndSimulated = LeadEvent::whereIn('lead_id', $related->modelKeys())->where('type', 'email')
+            ->with('actor:id,name')->latest('occurred_at')->latest('id')->get();
+        $otherMail = array_filter(OutlookHistory::forRecord($lead->contact),
+            fn (array $event): bool => $event['lead_id'] !== $lead->id);
+
+        return [
+            'contact' => Outreach::for($lead->contact),
+            'otherEvents' => [...$manualAndSimulated, ...$otherMail],
+        ];
+    }
+
     private function record(Lead $lead, ?Deal $deal = null): Response
     {
         $lead->load([
@@ -98,6 +124,12 @@ class WorkspaceController extends Controller
         ]);
 
         $lead->setAttribute('outreach', Outreach::for($lead));
+        $related = $lead->contact
+            ? $lead->contact->leads()->with([...self::RELATED, 'deal:id,name,lead_id,follow_up_status,follow_up_at'])
+                ->whereKeyNot($lead->id)->latest('entered_at')->latest('id')
+                ->get([...self::SUMMARY, 'contact_id', 'converted_at'])
+                ->each(fn (Lead $other) => $this->attachOutreach($other, $lead->contact))
+            : new Collection;
 
         if ($deal) {
             DealStages::present($deal);
@@ -111,10 +143,9 @@ class WorkspaceController extends Controller
             'providerEvents' => fn () => $this->providerEvents($lead),
             'quotes' => $lead->deal ? $this->versions(Quote::where('deal_id', $lead->deal->id)) : [],
             'lead' => $lead->makeHidden(['normalized_phone', 'normalized_email', 'is_demo']),
-            'related' => $lead->contact_id
-                ? Lead::with([...self::RELATED, 'deal:id,name,lead_id'])->where('contact_id', $lead->contact_id)->whereKeyNot($lead->id)
-                    ->latest('entered_at')->latest('id')->get(self::SUMMARY)
-                : [],
+            'related' => $related,
+            'emailContext' => fn () => $this->emailContext($lead, $related),
+            'emailRestricted' => fn () => $lead->outreach['email'] && SalesOutreach::blockedRecipient($lead->outreach['email']),
         ]);
     }
 
@@ -124,13 +155,12 @@ class WorkspaceController extends Controller
             'tasks' => fn ($tasks) => $tasks->where('kind', 'call')->where('state', 'open')->orderBy('due_at')->select('id', 'lead_id', 'kind', 'state', 'assignee_id', 'revision', 'due_at')])
             ->latest('entered_at')->latest('id')->get([...self::SUMMARY, 'version', 'converted_at', 'contact_id']);
         foreach ($records as $record) {
-            $record->setRelation('contact', $contact);
-            $record->setAttribute('outreach', Outreach::for($record));
-            $record->unsetRelation('contact');
+            $this->attachOutreach($record, $contact);
         }
 
         return Inertia::render('Related', [
             'outreach' => Outreach::for($contact),
+            'emailRestricted' => fn () => $contact->email && SalesOutreach::blockedRecipient($contact->email),
             'providerEvents' => fn () => $this->providerEvents($contact),
             'contact' => $contact->load('owner:id,name')->makeHidden(['normalized_phone', 'normalized_email', 'is_demo']),
             'records' => $records,

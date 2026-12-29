@@ -70,7 +70,9 @@ test('Contact changes reach the queue and the call history distinguishes the rec
     await page.goto('/deals/3');
     await expect(page.getByRole('main')).toContainText('new@example.test');
     await expect(page.getByRole('main')).toContainText('Original inquiry email');
-    await expect(button('Log past email')).toBeVisible();
+    await button('Emails').click();
+    await expect(button('Log email')).toBeVisible();
+    await button('Demo tools').click();
     await button('Simulate email').click();
     await expect(dialog.getByLabel('Fictional recipient')).toHaveValue('new@example.test');
     await page.keyboard.press('Escape');

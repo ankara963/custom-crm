@@ -1,4 +1,4 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link, usePage, useRemember } from '@inertiajs/react';
 import { Plus, Pencil, ArrowUpRight } from 'lucide-react';
 import { useState } from 'react';
 import { Avatar, Back, Stage } from '@/Components/Common';
@@ -10,7 +10,9 @@ import { InvoiceStrip } from '@/Components/BillingActions';
 import EditContact from '@/Components/EditContact';
 import Dialer from '@/Components/Dialer';
 import Timeline, { withProviderEvents } from '@/Components/Timeline';
-import FollowUp, { ComposeLink, FollowUpStatus } from '@/Components/FollowUp';
+import RecordEmailAction from '@/Components/RecordEmailAction';
+import RecordEmails from '@/Components/RecordEmails';
+import FollowUp, { FollowUpStatus } from '@/Components/FollowUp';
 
 export default function Related({
     contact,
@@ -23,12 +25,15 @@ export default function Related({
 }) {
     const { openLead } = useLeadForm();
     const [edit, setEdit] = useState(false);
-    const [timeline, setTimeline] = useState(false);
     const name = (contact || broker).name;
     const {
         url,
-        props: { outreach },
+        props: { outreach, generation, auth },
     } = usePage();
+    const [tab, setTab] = useRemember(
+        'Info',
+        ['contact-tab', generation, auth.user.id, contact?.id].join('/'),
+    );
     const jobs = records.filter((record) => record.deal);
     const inquiries = contact ? records.filter((record) => !record.deal) : records;
     return (
@@ -58,7 +63,7 @@ export default function Related({
                 {contact && (
                     <div className="flex flex-wrap gap-2">
                         <Dialer records={records} events={providerEvents} />
-                        <ComposeLink outreach={outreach} href={'/outlook?contact=' + contact.id} />
+                        {tab !== 'Emails' && <RecordEmailAction outreach={outreach} />}
                         <button className="btn" onClick={() => setEdit(true)}>
                             <Pencil size={15} />
                             Edit profile
@@ -73,19 +78,25 @@ export default function Related({
             {contact && <FollowUp contact={contact} outreach={outreach} />}
             {contact && (
                 <nav className="mb-5 flex gap-6 border-b" aria-label="Contact details">
-                    {['Info', 'Timeline'].map((label, index) => (
+                    {['Info', 'Timeline', 'Emails'].map((label) => (
                         <button
                             key={label}
                             className="border-b-2 border-transparent py-3 font-medium text-muted aria-pressed:border-brand aria-pressed:text-brand"
-                            aria-pressed={timeline === !!index}
-                            onClick={() => setTimeline(!!index)}
+                            aria-pressed={tab === label}
+                            onClick={() => setTab(label)}
                         >
                             {label}
                         </button>
                     ))}
                 </nav>
             )}
-            {timeline ? (
+            {contact && tab === 'Emails' ? (
+                <RecordEmails
+                    records={records}
+                    contact={outreach}
+                    events={withProviderEvents(events, providerEvents)}
+                />
+            ) : contact && tab === 'Timeline' ? (
                 <Timeline
                     events={withProviderEvents(events, providerEvents)}
                     records={records}

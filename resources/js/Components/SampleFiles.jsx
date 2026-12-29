@@ -21,7 +21,7 @@ const buttons = {
     remove: ['Remove sample link', 'Remove link'],
 };
 
-function EditFile({ action, file, base, dealId, catalog, onClose, onSaved }) {
+export function EditFile({ action, file, base, dealId, catalog, onClose, onSaved, attachment, clientName }) {
     const { generation } = usePage().props;
     const upload = action === 'upload';
     const add = action === 'add' || upload;
@@ -35,7 +35,7 @@ function EditFile({ action, file, base, dealId, catalog, onClose, onSaved }) {
         generation,
         request_key: requestKey(),
         ...(upload
-            ? { document: null, deal_id: dealId ?? '', category: '', quote_id: '' }
+            ? { document: attachment ?? null, deal_id: dealId ?? '', category: '', quote_id: '' }
             : evidence
               ? {
                     version: file.version,
@@ -91,21 +91,32 @@ function EditFile({ action, file, base, dealId, catalog, onClose, onSaved }) {
                     {upload && (
                         <label className="block">
                             <span className="label">Document</span>
-                            <input
-                                type="file"
-                                data-focus
-                                required
-                                accept=".pdf,.jpeg,.jpg,.png"
-                                className="field file:mr-3 file:font-medium file:text-brand"
-                                aria-invalid={tooLarge || !!form.errors.document}
-                                onChange={(e) => {
-                                    form.clearErrors('document');
-                                    form.setData('document', e.target.files[0] ?? null);
-                                }}
-                            />
+                            {attachment && (
+                                <span className="block text-sm font-semibold text-brand">
+                                    Save to {clientName}
+                                </span>
+                            )}
+                            {attachment ? (
+                                <strong className="block wrap-anywhere">
+                                    {attachment.name} · {sizes(attachment.size)}
+                                </strong>
+                            ) : (
+                                <input
+                                    type="file"
+                                    data-focus
+                                    required
+                                    accept=".pdf,.jpeg,.jpg,.png"
+                                    className="field file:mr-3 file:font-medium file:text-brand"
+                                    aria-invalid={tooLarge || !!form.errors.document}
+                                    onChange={(e) => {
+                                        form.clearErrors('document');
+                                        form.setData('document', e.target.files[0] ?? null);
+                                    }}
+                                />
+                            )}
                             <span className="mt-2 block text-xs text-muted">
-                                Private upload · PDF, JPEG or PNG up to {displayLimit(catalog.max_kb)}. Use
-                                fictional documents during testing.
+                                Private upload · PDF, JPEG or PNG up to {displayLimit(catalog.max_kb)}.{' '}
+                                {!attachment && 'Use fictional documents during testing.'}
                             </span>
                             {tooLarge && (
                                 <span className="error" role="alert">

@@ -15,6 +15,11 @@ final readonly class CommunicationPreview
 {
     public function __construct(private BusinessClock $clock) {}
 
+    public static function qaControls(): bool
+    {
+        return in_array(config('app.env'), ['local', 'testing'], true);
+    }
+
     public function context(Lead $lead, User $actor): array
     {
         $lead->load('deal:id,lead_id,name,follow_up_status,follow_up_at');
@@ -27,6 +32,7 @@ final readonly class CommunicationPreview
         $outreach = Outreach::for($lead);
 
         return [
+            'qa_controls' => self::qaControls(),
             'outreach' => $outreach,
             'preview_recipient' => $outreach['blocked'] ? null : $this->recipient($outreach),
             'last_note' => $lead->interactions()->where('kind', 'note')->latest('occurred_at')->latest('id')->value('summary') ?? $lead->note,

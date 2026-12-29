@@ -1,5 +1,5 @@
-import { Link, useForm, usePage } from '@inertiajs/react';
-import { Ban, Clock3, Mail, RotateCcw } from 'lucide-react';
+import { useForm, usePage } from '@inertiajs/react';
+import { Ban, Clock3, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import { Dialog, FormErrors, pretty } from './Common';
 import { requestKey } from './LeadForm';
@@ -172,26 +172,6 @@ export function FollowUpStatus({ deal }) {
         );
     }
     return null;
-}
-
-export function ComposeLink({ outreach, href }) {
-    const { auth } = usePage().props;
-    if (!auth.canOutlook || !outreach.email) return null;
-    const content = (
-        <>
-            <Mail size={15} />
-            Compose in Outlook
-        </>
-    );
-    return outreach.blocked ? (
-        <button className="btn" disabled title="Outbound contact is paused.">
-            {content}
-        </button>
-    ) : (
-        <Link className="btn" href={href}>
-            {content}
-        </Link>
-    );
 }
 
 export default function FollowUp({ lead, deal, contact, outreach }) {

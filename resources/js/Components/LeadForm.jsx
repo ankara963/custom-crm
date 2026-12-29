@@ -197,6 +197,7 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
         due_at: '',
         due_offset: '',
         next_action_date: lead?.next_action_date?.slice(0, 10) ?? '',
+        ...(contact?.from_mail ? { from_mail: true } : {}),
         return_to: lead ? new URL(url, window.location.origin).searchParams.get('return_to') : url,
     }));
     const form = useForm(initial);
@@ -212,6 +213,7 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
     const activeBrokers = brokers.filter(active);
     const saveDisabled =
         processing ||
+        (contact?.from_mail && (matches.pending || !!matches.result?.error)) ||
         !!stale ||
         (referral && !activeBrokers.length) ||
         (blocked && data.next_action_type === 'call');
@@ -263,7 +265,7 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
         form.submit(lead ? 'patch' : 'post', lead ? `/leads/${lead.id}` : '/leads', {
             preserveScroll: again || !!lead,
             preserveState: true,
-            onSuccess: () => (again ? onNew() : onClose()),
+            onSuccess: () => (again ? onNew() : onClose(true)),
             onNetworkError: () => {
                 form.setError('save', 'Connection lost. Try saving again when you’re back online.');
                 dialog.current?.querySelector('.dialog-body')?.scrollTo(0, 0);
@@ -463,7 +465,7 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
                             items: services.filter((item) => active(item) || item.id === lead?.service_id),
                             placeholder: 'No service selected',
                         })}
-                    {!lead && (
+                    {!lead && !contact?.from_mail && (
                         <button
                             type="button"
                             aria-expanded={expanded}
@@ -573,7 +575,7 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
                     <button type="button" className="btn btn-ghost" onClick={close} disabled={processing}>
                         Cancel
                     </button>
-                    {!lead && (
+                    {!lead && !contact?.from_mail && (
                         <button
                             type="button"
                             onClick={(event) => submit(event, true)}

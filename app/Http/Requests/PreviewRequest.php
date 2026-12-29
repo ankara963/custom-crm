@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Models\DemoCall;
+use App\Support\CommunicationPreview;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -18,7 +19,7 @@ class PreviewRequest extends FormRequest
     {
         $positive = ['required', 'integer', 'min:1'];
         $session = ['session_id' => ['required', 'uuid']];
-        $failure = ['simulate_failure' => ['sometimes', 'boolean']];
+        $failure = ['simulate_failure' => CommunicationPreview::qaControls() ? ['sometimes', 'boolean'] : ['prohibited']];
 
         return ['request_key' => ['required', 'uuid']] + match ($this->route('operation')) {
             'start' => [

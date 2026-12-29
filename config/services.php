@@ -26,6 +26,13 @@ return [
         'url' => env('OUTLOOK_FORWARDER_BASE_URL'),
         'key' => env('OUTLOOK_FORWARDER_API_KEY'),
         'mailbox' => env('OUTLOOK_MAILBOX_ID'),
+        'address' => env('OUTLOOK_MAILBOX_ADDRESS'),
+        'aliases' => array_filter(array_map('trim', explode(',', (string) env('OUTLOOK_MAILBOX_ALIASES', '')))),
+        'templates' => [
+            ['name' => 'Quote follow-up', 'subject' => 'Your quote {{quote_number}}', 'body' => "Hi {{name}},\n\nDo you have any questions about your quote for {{service}}? I’m happy to walk through it with you."],
+            ['name' => 'Document request', 'subject' => 'Documents for {{service}}', 'body' => "Hi {{name}},\n\nPlease let me know a good time to discuss which documents we need for {{service}} and how to share them securely."],
+            ['name' => 'Payment follow-up', 'subject' => 'Payment follow-up', 'body' => "Hi {{name}},\n\nI’m following up on your payment schedule. Would you like to review the next due date together?"],
+        ],
     ],
 
     'ses' => [

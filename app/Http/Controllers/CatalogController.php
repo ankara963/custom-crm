@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Broker;
 use App\Models\Service;
 use App\Support\DemoDataset;
+use App\Support\OutlookForwarder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -15,11 +16,11 @@ use Inertia\Response;
 
 class CatalogController extends Controller
 {
-    public function index(DemoDataset $dataset): Response
+    public function index(DemoDataset $dataset, OutlookForwarder $forwarder): Response
     {
         Gate::authorize('admin');
 
-        return Inertia::render('Setup', ['canResetDemo' => $dataset->supportsSamples()]);
+        return Inertia::render('Setup', ['canResetDemo' => $dataset->supportsSamples(), 'outlookSender' => $forwarder->identity()['from']]);
     }
 
     public function store(Request $request, string $directory): RedirectResponse

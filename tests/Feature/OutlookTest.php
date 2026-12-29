@@ -18,6 +18,8 @@ beforeEach(function (): void {
     $this->alex = User::where('demo_account', 'alex')->sole();
     $this->sam = User::where('demo_account', 'sam')->sole();
     config([
+        'services.outlook.address' => 'shared@example.test',
+        'services.outlook.aliases' => ['alias@example.test'],
         'services.outlook.url' => 'https://forwarder.test/api/public/outlook',
         'services.outlook.key' => 'outlook-key-for-test-only',
     ]);
@@ -26,7 +28,7 @@ beforeEach(function (): void {
 
 function confirmedOutlook(array $fields = []): array
 {
-    return $fields + ['confirmed' => true, 'request_key' => (string) Str::uuid()];
+    return $fields + ['from' => 'shared@example.test', 'version' => str_repeat('0', 64), 'confirmed' => true, 'request_key' => (string) Str::uuid()];
 }
 
 function verifyOutlook(): void
@@ -144,7 +146,7 @@ it('preserves an unknown send after a timeout and permits correction of a reject
     Http::fakeSequence()->push(['value' => []])->push($message)->push(['error' => ['message' => 'private']], 400)
         ->push($message)->pushFailedConnection();
     verifyOutlook();
-    $payload = confirmedOutlook(['message_id' => 'm1', 'comment' => 'hello']);
+    $payload = confirmedOutlook(['message_id' => 'm1', 'to' => ['one@example.test'], 'comment' => 'hello']);
     $url = '/outlook/api/reply';
     $this->postJson($url, $payload)->assertUnprocessable()->assertJsonPath('uncertain', false)->assertDontSee('private');
     $this->postJson($url, $payload)->assertStatus(502)->assertJsonPath('uncertain', true);
@@ -160,7 +162,8 @@ it('maps draft, attachment, reply, forward, move and delete operations and strip
     $recipient = ['emailAddress' => ['address' => 'one@example.test']];
     $metadata = ['id' => $id, 'isDraft' => true, 'toRecipients' => [$recipient]];
     Http::fakeSequence()->push(['value' => []])->push($draft, 201)
-        ->push(['toRecipients' => []] + $metadata)->push($draft)
+        ->push(['toRecipients' => []] + $metadata)->push(['toRecipients' => []] + $metadata)->push($draft)
+        ->push($metadata)
         ->push($metadata)->push(['id' => 'file1'], 201)->push($metadata)->push('', 202)
         ->push(['id' => $id, 'from' => $recipient])->push('', 202)->push('', 202)->push(['id' => 'm3'], 201)->push('', 204);
     verifyOutlook();
@@ -171,10 +174,12 @@ it('maps draft, attachment, reply, forward, move and delete operations and strip
     $send = function (string $action, array $fields = []) use ($message) {
         return $this->postJson('/outlook/api/'.$action, confirmedOutlook($fields + $message))->assertOk();
     };
-    $send('update-draft', ['to' => ['one@example.test'], 'subject' => 'Edited', 'body' => 'Hi', 'bccRecipients' => ['hidden@example.test']]);
-    $send('add-attachment', ['name' => 'sample.txt', 'content_bytes' => 'aGVsbG8=']);
-    $send('send-draft');
-    $send('reply', ['comment' => 'Thanks']);
+    $review = fn (): string => $this->getJson('/outlook/api/message?message_id='.rawurlencode($id))->assertOk()->json('data.version');
+    $send('update-draft', ['version' => $review(), 'to' => ['one@example.test'], 'subject' => 'Edited', 'body' => 'Hi', 'bccRecipients' => ['hidden@example.test']]);
+    $version = $review();
+    $send('add-attachment', ['version' => $version, 'name' => 'sample.txt', 'content_bytes' => 'aGVsbG8=']);
+    $send('send-draft', ['version' => $version]);
+    $send('reply', ['to' => ['one@example.test'], 'comment' => 'Thanks']);
     $send('forward', ['to' => ['a@example.test'], 'comment' => 'Read this']);
     $send('move', ['destination_id' => 'archive'])->assertJsonPath('data.id', 'm3');
     $send('delete-message')->assertJsonPath('status', 204);
@@ -182,7 +187,9 @@ it('maps draft, attachment, reply, forward, move and delete operations and strip
         fn (Request $r): bool => str_starts_with($r->url(), $base.'?'),
         fn (Request $r): bool => $r->method() === 'POST' && $r->url() === $base && $r['toRecipients'] === [],
         fn (Request $r): bool => $r->method() === 'GET' && str_contains($r->url(), 'bccRecipients'),
+        fn (Request $r): bool => $r->method() === 'GET' && str_contains($r->url(), 'bccRecipients'),
         fn (Request $r): bool => $r->method() === 'PATCH' && $r->url() === $path && $r['subject'] === 'Edited' && ! isset($r['bccRecipients']),
+        fn (Request $r): bool => $r->method() === 'GET' && str_contains($r->url(), 'bccRecipients'),
         fn (Request $r): bool => $r->method() === 'GET' && str_contains($r->url(), 'bccRecipients'),
         fn (Request $r): bool => $r->url() === $path.'/attachments' && $r['contentBytes'] === 'aGVsbG8=' && $r['@odata.type'] === '#microsoft.graph.fileAttachment',
         fn (Request $r): bool => $r->method() === 'GET' && str_contains($r->url(), 'bccRecipients'),
@@ -313,7 +320,7 @@ it('guards reopened linked drafts against profile edits, address substitution, r
 
 it('compares the saved Outlook draft recipients before sending a CRM draft exactly once', function (): void {
     $draft = ['id' => 'draft-321', 'isDraft' => true, 'toRecipients' => [['emailAddress' => ['address' => 'jo@example.test']]]];
-    Http::fakeSequence()->push(['value' => []])->push(['id' => 'draft-321'], 201)
+    Http::fakeSequence()->push(['value' => []])->push(['id' => 'draft-321'], 201)->push($draft)
         ->push(['ccRecipients' => [['emailAddress' => ['address' => 'other@example.test']]]] + $draft)
         ->push(['toRecipients' => [['emailAddress' => ['address' => 'old@example.test']]]] + $draft)
         ->push($draft)->push('', 202);
@@ -321,7 +328,8 @@ it('compares the saved Outlook draft recipients before sending a CRM draft exact
     $version = $this->get('/outlook?contact=3')->inertiaProps('outreach.version');
     $input = confirmedOutlook(['to' => ['jo@example.test'], 'subject' => 'Review', 'body' => 'Hello', 'outreach' => ['contact_id' => 3, 'version' => $version]]);
     $this->postJson('/outlook/api/draft', $input)->assertOk();
-    $send = confirmedOutlook(['message_id' => 'draft-321']);
+    $review = $this->getJson('/outlook/api/message?message_id=draft-321')->assertOk()->assertJsonPath('data.outreach.contact_id', 3)->json('data.version');
+    $send = confirmedOutlook(['message_id' => 'draft-321', 'version' => $review]);
     $url = '/outlook/api/send-draft';
     for ($i = 0; $i < 2; $i++) {
         $this->postJson($url, $send)->assertConflict()->assertJsonPath('reason', 'recipient_changed');
@@ -329,7 +337,7 @@ it('compares the saved Outlook draft recipients before sending a CRM draft exact
     $this->postJson($url, $send)->assertOk()->assertJsonPath('status', 202);
     $this->postJson($url, $send)->assertOk()->assertJsonPath('status', 202);
     $this->assertDatabaseCount('interactions', 0);
-    Http::assertSentCount(6);
+    Http::assertSentCount(7);
 });
 
 it('rejects incomplete and mixed CRM contexts without contacting the gateway', function (): void {
@@ -422,4 +430,136 @@ it('checks retained draft recipients and meeting participants before changing Ou
     $this->postJson('/outlook/api/delete-event', confirmedOutlook(['event_id' => 'event']))->assertConflict()->assertJsonPath('reason', 'recipient_unverified');
     Http::assertNotSent(fn (Request $request): bool => $request->method() !== 'GET');
     expect(DB::table('action_receipts')->count())->toBe(0);
+});
+
+it('shows the primary address, excludes shared aliases and copied peers, and never replies to our own sent mail', function (): void {
+    $address = fn (string $email): array => ['emailAddress' => ['address' => $email, 'name' => 'Shared mailbox']];
+    $item = [
+        'id' => 'sent1', 'from' => $address('ALIAS@example.test'), 'subject' => 'Quote', 'sentDateTime' => '2026-12-30T10:00:00Z',
+        'toRecipients' => [$address('one@example.test'), $address('shared@example.test'), $address('two@example.test')],
+        'ccRecipients' => [$address('copied@example.test')], 'conversationId' => 'thread',
+    ];
+    $self = ['id' => 'sent2', 'toRecipients' => [$address('shared@example.test')]] + $item;
+    Http::fakeSequence()->push(['value' => []])->push(['value' => [$item, $self]])->push($item)
+        ->push($item)->push(['value' => [$item]])->push('', 202)->push($item)->push($self);
+    $this->actingAs($this->alex)->getJson('/outlook/api/check')->assertOk()->assertJsonPath('data.from', 'shared@example.test')
+        ->assertJsonPath('data.aliases.0', 'alias@example.test')->assertJsonPath('data.sync.last_success', null);
+    $this->getJson('/outlook/api/messages?folder_id=sentitems')->assertOk()
+        ->assertJsonPath('data.value.0.direction', 'outbound')->assertJsonPath('data.value.0.sentDateTime', $item['sentDateTime'])
+        ->assertJsonPath('data.value.1.self', true);
+    $this->getJson('/outlook/api/message?message_id=sent1')->assertOk()
+        ->assertJsonPath('data.destinations', ['one@example.test', 'two@example.test']);
+    $this->getJson('/outlook/api/follow-up?message_id=sent1')->assertJsonValidationErrors('recipient');
+    $target = $this->getJson('/outlook/api/follow-up?message_id=sent1&recipient=1')->assertOk()
+        ->assertJsonPath('data.operation', 'send')->assertJsonPath('data.message_id', null)->assertJsonPath('data.recipient', 'two@example.test')->json('data');
+    $this->postJson('/outlook/api/send', confirmedOutlook(['subject' => $target['subject'], 'body' => 'Following up', 'to' => [$target['recipient']]]))->assertOk();
+    $this->postJson('/outlook/api/reply', confirmedOutlook(['comment' => 'Reply', 'to' => [$target['recipient']], 'message_id' => 'sent1']))
+        ->assertConflict()->assertJsonPath('reason', 'recipient_unverified');
+    $this->getJson('/outlook/api/follow-up?message_id=sent2&recipient=0')->assertOk()
+        ->assertJsonPath('data.operation', 'send')->assertJsonPath('data.recipient', 'shared@example.test');
+    Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), '/me/sendMail')
+        && $request['message']['toRecipients'] === [['emailAddress' => ['address' => 'two@example.test']]]);
+    Http::assertNotSent(fn (Request $request): bool => str_ends_with($request->url(), '/reply'));
+});
+
+it('selects the newest matching inbound item across pages and checks the real Reply-To at dispatch', function (): void {
+    $peer = ['emailAddress' => ['address' => 'one@example.test']];
+    $other = ['emailAddress' => ['address' => 'two@example.test']];
+    $sent = ['id' => 'sent', 'from' => ['emailAddress' => ['address' => 'shared@example.test']], 'toRecipients' => [$peer], 'conversationId' => 'thread', 'subject' => 'Quote'];
+    $first = ['id' => 'first', 'from' => $peer, 'receivedDateTime' => '2026-12-29T10:00:00Z', 'conversationId' => 'thread', 'subject' => 'Re: Quote'];
+    $last = ['id' => 'last', 'receivedDateTime' => '2026-12-30T10:00:00Z'] + $first;
+    $foreign = ['id' => 'unknown', 'conversationId' => 'different', 'receivedDateTime' => '2026-12-30T11:00:00Z'] + $last;
+    $redirected = ['replyTo' => [$other]] + $last;
+    $multiple = ['replyTo' => [$peer, $other]] + $last;
+    Http::fakeSequence()->push(['value' => []])->push($sent)
+        ->push(['value' => [$first], '@odata.nextLink' => 'https://graph.microsoft.com/v1.0/me/messages?$skiptoken=thread'])
+        ->push(['value' => [$last, $foreign]])->push($last)->push('', 202)
+        ->push($redirected)->push($redirected)->push($redirected)->push('', 202)->push($multiple)->push($multiple);
+    verifyOutlook();
+    $target = $this->getJson('/outlook/api/follow-up?message_id=sent&recipient=0')->assertOk()
+        ->assertJsonPath('data.operation', 'reply')->assertJsonPath('data.message_id', 'last')
+        ->assertJsonPath('data.recipient', 'one@example.test')->json('data');
+    $fields = ['message_id' => $target['message_id'], 'comment' => 'Thanks'];
+    $this->postJson('/outlook/api/reply', confirmedOutlook(['to' => [$target['recipient']]] + $fields))->assertOk();
+    $this->getJson('/outlook/api/message?message_id=last')->assertOk()->assertJsonPath('data.direction', 'inbound')
+        ->assertJsonPath('data.destinations', ['two@example.test']);
+    $this->postJson('/outlook/api/reply', confirmedOutlook(['to' => ['one@example.test']] + $fields))->assertConflict();
+    $this->postJson('/outlook/api/reply', confirmedOutlook(['to' => ['two@example.test']] + $fields))->assertOk();
+    $this->getJson('/outlook/api/message?message_id=last')->assertOk()->assertJsonPath('data.multiple_reply_to', true);
+    $this->postJson('/outlook/api/reply', confirmedOutlook(['to' => ['two@example.test']] + $fields))->assertConflict();
+    $writes = Http::recorded(fn (Request $request): bool => $request->method() === 'POST');
+    expect($writes)->toHaveCount(2);
+    foreach ($writes as [$request]) {
+        expect($request->url())->toEndWith('/me/messages/last/reply')->and($request->data())->toBe(['comment' => 'Thanks']);
+    }
+});
+
+it('requires matching sender and resolved template fields before dispatch', function (): void {
+    Http::fakeSequence()->push(['value' => []])->push(['value' => []]);
+    verifyOutlook();
+    $fields = ['to' => ['someone@example.test'], 'subject' => 'A quote', 'body' => 'Questions?'];
+    $this->postJson('/outlook/api/send', confirmedOutlook(['from' => 'other@example.test'] + $fields))->assertConflict()->assertJsonPath('reason', 'sender_changed');
+    $this->postJson('/outlook/api/send', confirmedOutlook(['subject' => 'Your {{quote_number}}'] + $fields))->assertJsonValidationErrors('subject');
+    $this->postJson('/outlook/api/send', confirmedOutlook(['body' => 'Hi {{name}}'] + $fields))->assertJsonValidationErrors('body');
+    config(['services.outlook.address' => null]);
+    $this->getJson('/outlook/api/check')->assertOk()->assertJsonPath('data.from', null);
+    $this->postJson('/outlook/api/send', confirmedOutlook($fields))->assertConflict()->assertJsonPath('reason', 'sender_changed');
+    Http::assertNotSent(fn (Request $request): bool => $request->method() !== 'GET');
+});
+
+it('refuses changed shared draft files or contents until reviewed again', function (): void {
+    $peer = ['emailAddress' => ['address' => 'one@example.test']];
+    $draft = ['id' => 'shared', 'isDraft' => true, 'body' => ['content' => 'First'], 'subject' => 'Proposal', 'toRecipients' => [$peer], 'hasAttachments' => true];
+    $file = ['id' => 'file1', 'name' => 'terms.pdf', 'size' => 1234];
+    $files = ['value' => [$file]];
+    $latest = ['changeKey' => 'v2', 'body' => ['content' => 'Second']] + $draft;
+    // The forwarding contract omits If-Match. A remote edit between the last GET and POST remains possible.
+    Http::fakeSequence()->push(['value' => []])->push($draft)->push($files)
+        ->push($draft)->push(['value' => [['id' => 'file2'] + $file]])
+        ->push(['body' => ['content' => 'Edited without changeKey']] + $draft)->push($files)
+        ->push($latest)->push($files)->push($latest)->push($files)->push('', 202);
+    verifyOutlook();
+    $url = '/outlook/api/message?message_id=shared';
+    $version = $this->getJson($url)->assertOk()->assertJsonPath('data.files.0', $file)->json('data.version');
+    $fields = ['message_id' => 'shared', 'version' => $version];
+    foreach (['send-draft', 'update-draft'] as $action) {
+        $this->postJson('/outlook/api/'.$action, confirmedOutlook(['to' => ['one@example.test']] + $fields))
+            ->assertConflict()->assertJsonPath('reason', 'draft_changed');
+    }
+    Http::assertNotSent(fn (Request $request): bool => $request->method() !== 'GET');
+    $latestVersion = $this->getJson($url)->assertOk()->assertJsonPath('data.body.content', 'Second')->json('data.version');
+    expect($latestVersion)->not->toBe($version);
+    $input = confirmedOutlook(['version' => $latestVersion] + $fields);
+    $this->postJson('/outlook/api/send-draft', $input)->assertOk();
+    $this->postJson('/outlook/api/send-draft', $input)->assertOk();
+    expect(Http::recorded(fn (Request $request): bool => $request->method() === 'POST' && str_ends_with($request->url(), '/shared/send')))->toHaveCount(1);
+});
+
+it('prevents changes to another sender’s draft and explains the configured mailbox on Setup', function (): void {
+    $peer = ['emailAddress' => ['address' => 'one@example.test']];
+    $draft = ['id' => 'foreign', 'isDraft' => true, 'from' => $peer, 'toRecipients' => [$peer]];
+    Http::fakeSequence()->push(['value' => []])->push($draft)->push($draft);
+    $key = $this->actingAs($this->alex)->getJson('/outlook/api/check')->assertOk()->json('data.session_key');
+    expect($key)->toHaveLength(24)->not->toContain(session()->getId());
+    $this->get('/setup')->assertInertia(fn ($page) => $page->where('outlookSender', 'shared@example.test'));
+    $version = $this->getJson('/outlook/api/message?message_id=foreign')->assertOk()->assertJsonPath('data.sender_conflict', true)->json('data.version');
+    $this->postJson('/outlook/api/send-draft', confirmedOutlook(['message_id' => 'foreign', 'version' => $version]))->assertConflict()->assertJsonPath('reason', 'sender_changed');
+    config(['services.outlook.address' => 'invalid']);
+    $this->get('/setup')->assertInertia(fn ($page) => $page->where('outlookSender', null));
+    Http::assertNotSent(fn (Request $request): bool => $request->method() !== 'GET');
+});
+
+it('requires the primary sender even when a saved draft has a known alias', function (): void {
+    $peer = ['emailAddress' => ['address' => 'one@example.test']];
+    $draft = ['id' => 'sender', 'isDraft' => true, 'from' => ['emailAddress' => ['address' => 'shared@example.test']], 'toRecipients' => [$peer]];
+    $alias = ['from' => ['emailAddress' => ['address' => 'alias@example.test']]] + $draft;
+    Http::fakeSequence()->push(['value' => []])->push($draft)->push($alias)->push($alias)->push($alias);
+    verifyOutlook();
+    $version = $this->getJson('/outlook/api/message?message_id=sender')->assertOk()->assertJsonPath('data.sender_conflict', false)->json('data.version');
+    $this->postJson('/outlook/api/send-draft', confirmedOutlook(['message_id' => 'sender', 'version' => $version]))
+        ->assertConflict()->assertJsonPath('reason', 'draft_changed');
+    $updated = $this->getJson('/outlook/api/message?message_id=sender')->assertOk()->assertJsonPath('data.sender_conflict', true)->json('data.version');
+    $this->postJson('/outlook/api/send-draft', confirmedOutlook(['message_id' => 'sender', 'version' => $updated]))
+        ->assertConflict()->assertJsonPath('reason', 'sender_changed');
+    Http::assertNotSent(fn (Request $request): bool => $request->method() !== 'GET');
 });

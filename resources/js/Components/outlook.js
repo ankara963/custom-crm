@@ -2,6 +2,7 @@ import { requestKey } from './LeadForm';
 
 const reads = new Set([
     'check',
+    'follow-up',
     'folders',
     'messages',
     'message',
@@ -13,7 +14,8 @@ const reads = new Set([
 
 export async function outlook(operation, params = {}, { signal } = {}) {
     const get = reads.has(operation);
-    const write = !get && !['availability', 'sync'].includes(operation);
+    const write =
+        !get && !['availability', 'sync', 'records', 'context', 'links', 'reminders'].includes(operation);
     const options = {
         method: get ? 'GET' : 'POST',
         signal,
@@ -31,7 +33,7 @@ export async function outlook(operation, params = {}, { signal } = {}) {
         options.headers['Content-Type'] = 'application/json';
         options.headers['X-XSRF-TOKEN'] = decodeURIComponent(cookie?.slice('XSRF-TOKEN='.length) ?? '');
         options.body = JSON.stringify(
-            write ? { ...params, request_key: requestKey(), confirmed: true } : params,
+            write ? { request_key: requestKey(), ...params, confirmed: true } : params,
         );
     }
 
@@ -62,5 +64,10 @@ export async function outlook(operation, params = {}, { signal } = {}) {
     else if (response.status === 429) message = 'Too many requests. Wait a minute and try again.';
     else if (response.status === 413) message = 'The attachment is too large.';
     else if (uncertain) message = 'The result is unknown. Check Outlook before repeating this action.';
-    throw Object.assign(new Error(message), { errors: payload?.errors, reason: payload?.reason, uncertain });
+    throw Object.assign(new Error(message), {
+        errors: payload?.errors,
+        reason: payload?.reason,
+        uncertain,
+        status: response.status,
+    });
 }

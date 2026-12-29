@@ -1,5 +1,5 @@
-import { Link, usePage } from '@inertiajs/react';
-import { useState } from 'react';
+import { Link, usePage, useRemember } from '@inertiajs/react';
+import RecordEmailAction from './RecordEmailAction';
 import { ArrowRight, ChevronDown, Mail } from 'lucide-react';
 import { Avatar, pretty } from './Common';
 
@@ -84,43 +84,43 @@ function Changes({ event, blocked }) {
     const { timezone, auth } = usePage().props;
     const { source_type: source, source_id: id } = event;
     const reply =
-        !blocked && auth.canOutlook && source === 'outlook' && event.changes.Direction === 'inbound';
-    const href = reply
-        ? '/outlook?reply=' + id
-        : ['outlook', 'dialer'].includes(source)
-          ? event.lead_id
-              ? '/leads/' + event.lead_id + '#interactions'
-              : '/contacts/' + event.contact_id
-          : event.changes?.['Invoice ID'] && ['signature', 'receipt'].includes(source)
-            ? '/invoices/' + event.changes['Invoice ID']
-            : source === 'contact'
-              ? '/contacts/' + id
-              : source === 'quote'
-                ? '/quotes/' + id
-                : source === 'deal'
-                  ? '/deals/' + id
-                  : '/leads/' +
-                    event.lead_id +
-                    (source === 'task'
-                        ? '?task=' + id
-                        : source === 'interaction'
-                          ? '?interaction=' + id
-                          : '');
+        !blocked &&
+        auth.canOutlook &&
+        source === 'outlook' &&
+        event.previewable &&
+        event.changes.Direction === 'inbound';
+    const href = ['outlook', 'dialer'].includes(source)
+        ? event.lead_id
+            ? '/leads/' + event.lead_id + '#interactions'
+            : '/contacts/' + event.contact_id
+        : event.changes?.['Invoice ID'] && ['signature', 'receipt'].includes(source)
+          ? '/invoices/' + event.changes['Invoice ID']
+          : source === 'contact'
+            ? '/contacts/' + id
+            : source === 'quote'
+              ? '/quotes/' + id
+              : source === 'deal'
+                ? '/deals/' + id
+                : '/leads/' +
+                  event.lead_id +
+                  (source === 'task' ? '?task=' + id : source === 'interaction' ? '?interaction=' + id : '');
     return (
         <div className="mt-3 rounded-lg border bg-canvas p-3">
             <div className="mb-2 flex flex-wrap justify-between gap-2">
                 <strong className="font-medium">{title(event.type)}</strong>
-                <Link href={href} className="text-[13px] font-medium text-brand hover:underline">
-                    {reply
-                        ? 'Reply in Outlook'
-                        : 'Open ' +
-                          (href.startsWith('/invoices/')
-                              ? 'invoice'
-                              : ['dialer', 'outlook'].includes(source)
-                                ? 'record'
-                                : source || 'lead')}{' '}
-                    ↗
-                </Link>
+                {reply ? (
+                    <RecordEmailAction event={event} />
+                ) : (
+                    <Link href={href} className="text-[13px] font-medium text-brand hover:underline">
+                        {'Open ' +
+                            (href.startsWith('/invoices/')
+                                ? 'invoice'
+                                : ['dialer', 'outlook'].includes(source)
+                                  ? 'record'
+                                  : source || 'lead')}{' '}
+                        ↗
+                    </Link>
+                )}
             </div>
             <dl className="space-y-1.5 text-[13px]">
                 {Object.entries(event.changes || {}).map(([key, delta]) => (
@@ -157,8 +157,11 @@ function Changes({ event, blocked }) {
 }
 
 export default function Timeline({ events, records, customer, blocked = false }) {
-    const { staff, timezone, auth } = usePage().props;
-    const [filters, setFilters] = useState({});
+    const { staff, timezone, auth, generation, lead, contact, deal } = usePage().props;
+    const [filters, setFilters] = useRemember(
+        {},
+        ['timeline', generation, auth.user.id, lead?.id, contact?.id, deal?.id].join('/'),
+    );
     const filter = (key) => ({
         value: filters[key] || '',
         onChange: (e) => setFilters({ ...filters, [key]: e.target.value }),
@@ -311,7 +314,7 @@ export default function Timeline({ events, records, customer, blocked = false })
                                     <Changes
                                         key={item.id}
                                         event={item}
-                                        blocked={blocked || record?.outreach?.blocked}
+                                        blocked={blocked || record?.outreach?.blocked || record?.parked_at}
                                     />
                                 ))}
                             </details>

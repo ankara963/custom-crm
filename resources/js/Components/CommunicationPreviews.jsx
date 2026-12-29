@@ -1,5 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { MailOpen, PhoneCall, PhoneOff } from 'lucide-react';
+import { PhoneCall, PhoneOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Dialog, pretty } from './Common';
 import { requestKey } from './LeadForm';
@@ -33,18 +33,6 @@ export default function CommunicationPreviews({ lead, task, queue = false, cold 
             >
                 {!queue && <PhoneCall size={15} />}Simulated call
             </button>
-            {!queue && (
-                <button
-                    type="button"
-                    className="btn btn-ghost text-brand"
-                    disabled={blocked}
-                    title={reason}
-                    onClick={() => open('email')}
-                >
-                    <MailOpen size={15} />
-                    Simulate email
-                </button>
-            )}
             {notice && (
                 <p role="status" className="w-full px-3 text-[13px] text-brand">
                     {notice}
@@ -61,7 +49,7 @@ export default function CommunicationPreviews({ lead, task, queue = false, cold 
     );
 }
 
-function PreviewPanel({ mode, lead, task, queue, cold, close, finish }) {
+export function PreviewPanel({ mode, lead, task, queue, cold, close, finish }) {
     const { generation, today, timezone } = usePage().props;
     const [context, setContext] = useState(null);
     const [errors, setErrors] = useState({});
@@ -183,11 +171,18 @@ function PreviewPanel({ mode, lead, task, queue, cold, close, finish }) {
         );
     }
 
-    const fault = (
-        <label className="flex items-center gap-2 text-[13px] text-muted">
-            <input type="checkbox" checked={failure} onChange={(event) => setFailure(event.target.checked)} />
-            Simulate next save failure
-        </label>
+    const fault = context?.qa_controls && (
+        <details className="text-[13px] text-muted">
+            <summary className="min-h-7">QA controls</summary>
+            <label className="flex min-h-8 items-center gap-2">
+                <input
+                    type="checkbox"
+                    checked={failure}
+                    onChange={(event) => setFailure(event.target.checked)}
+                />
+                Simulate next save failure
+            </label>
+        </details>
     );
     const props = { lead, context, close, dismiss, post, errors, field, fault, setDirty, busy };
     const general =

@@ -31,6 +31,7 @@ export async function previews(page, session, demo) {
     await field('Notes').fill('No response. Try again tomorrow.');
     await field('Next step').selectOption('callback');
     await field('Due date and time').fill('2027-01-16T10:00');
+    await dialog.getByText('QA controls', { exact: true }).click();
     await field('Simulate next save failure').check();
     await shot(page, 'phase3-call');
     await inside('Save simulated call').click();
@@ -59,11 +60,14 @@ export async function previews(page, session, demo) {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/deals/3');
+    await button('Emails').click();
+    await button('Demo tools').click();
     await button('Simulate email').click();
     await expect(field('Fictional recipient')).toHaveValue('jo@example.test');
     await field('Subject').fill('Your sample schedule');
     await field('Message').fill('This is a local preview only.');
     await field('Quote version (optional)').selectOption('3');
+    await dialog.getByText('QA controls', { exact: true }).click();
     await field('Simulate next save failure').check();
     await inside('Save draft').click();
     await expect(dialog.getByRole('alert')).toContainText('Simulated save failure');
@@ -74,6 +78,8 @@ export async function previews(page, session, demo) {
     await expect(dialog).toContainText('Preview draft saved');
     expect(demo.query("select count(*) from interactions where kind='email'")).toBe('0');
     await page.reload();
+    await button('Emails').click();
+    await button('Demo tools').click();
     await button('Simulate email').click();
     await expect(field('Message')).toHaveValue('This is a local preview only.');
     await shot(page, 'phase3-email');
@@ -87,6 +93,7 @@ export async function previews(page, session, demo) {
     await expect(dialog).toContainText('Simulated incoming reply recorded.');
     await inside('Close preview').click();
     await page.reload();
+    await button('Info').click();
     const log = page.locator('#interactions');
     const incoming = log.getByRole('article').filter({ hasText: 'Simulated reply' });
     await expect(incoming).toContainText(fromCustomer);
@@ -127,8 +134,8 @@ export async function previews(page, session, demo) {
     await origin.selectOption('Manual');
     await expect(activity).toHaveCount(1);
     await expect(activity).toContainText('Review before a real conversation');
-    await button('Info').click();
-    await button('Log past email').click();
+    await button('Emails').click();
+    await button('Log email').click();
     await field('Direction').selectOption('inbound');
     await field('To (staff)').selectOption('1');
     await field('Subject').fill('Customer availability');

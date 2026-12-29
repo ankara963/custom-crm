@@ -109,6 +109,10 @@ class LeadController extends Controller
             return $lead;
         });
 
+        if ($request->boolean('from_mail') && $actor->can('admin')) {
+            return to_route('outlook.index')->with('success', 'Lead saved. Choose Link existing to attach the email.');
+        }
+
         return $this->saved($request, $lead, 'Lead saved.', $request->boolean('save_and_new'));
     }
 

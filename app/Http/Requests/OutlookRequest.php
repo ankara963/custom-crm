@@ -10,7 +10,7 @@ use Illuminate\Validation\Validator;
 
 class OutlookRequest extends FormRequest
 {
-    public const READS = ['check', 'folders', 'messages', 'message', 'attachments', 'attachment', 'events', 'calendar'];
+    public const READS = ['check', 'folders', 'messages', 'message', 'follow-up', 'attachments', 'attachment', 'events', 'calendar'];
 
     public const WRITES = ['send', 'reply', 'forward', 'move', 'delete-message', 'draft', 'update-draft', 'send-draft', 'add-attachment', 'create-event', 'update-event', 'delete-event'];
 
@@ -36,11 +36,18 @@ class OutlookRequest extends FormRequest
             'confirmed' => ['required', 'accepted'],
             'request_key' => ['required', 'uuid'],
         ] : [];
-        if (in_array($operation, ['send', 'draft'], true)) {
+        if (in_array($operation, ['send', 'draft', 'update-draft', 'add-attachment', 'send-draft', 'reply', 'forward'], true)) {
+            $write['from'] = ['required', 'string', 'email:rfc', 'max:254'];
+        }
+        if (in_array($operation, ['update-draft', 'add-attachment', 'send-draft'], true)) {
+            $write['version'] = ['required', 'string', 'size:64'];
+        }
+        if (in_array($operation, ['send', 'draft', 'reply'], true)) {
             $write += [
-                'outreach' => ['sometimes', 'array:lead_id,contact_id,version', 'required_array_keys:version'],
+                'outreach' => ['sometimes', 'array:lead_id,contact_id,deal_id,version', 'required_array_keys:version'],
                 'outreach.lead_id' => ['exclude_without:outreach', 'required_without:outreach.contact_id', 'integer', 'min:1', 'prohibits:outreach.contact_id'],
                 'outreach.contact_id' => ['exclude_without:outreach', 'required_without:outreach.lead_id', 'integer', 'min:1'],
+                'outreach.deal_id' => ['sometimes', 'integer', 'min:1'],
                 'outreach.version' => ['required_with:outreach', 'string', 'size:64'],
             ];
         }
@@ -60,14 +67,22 @@ class OutlookRequest extends FormRequest
             'check', 'sync' => [],
             'events', 'folders' => $page,
             'messages' => $page + ['folder_id' => ['nullable', ...$id]],
-            'message', 'delete-message', 'send-draft' => $message,
+            'message' => [
+                'with_context' => ['sometimes', 'boolean', 'prohibits:event_id'],
+                'message_id' => ['required_without:event_id', 'prohibits:event_id,lead_id,contact_id', ...$id],
+                'event_id' => ['required_without:message_id', 'integer', 'min:1'],
+                'lead_id' => ['required_without_all:message_id,contact_id', 'integer', 'min:1', 'prohibits:contact_id'],
+                'contact_id' => ['required_without_all:message_id,lead_id', 'integer', 'min:1'],
+            ],
+            'follow-up' => $message + ['recipient' => ['required', 'integer', 'min:0']],
+            'delete-message', 'send-draft' => $message,
             'attachments' => $message + $page,
             'attachment' => $message + ['attachment_id' => ['required', ...$id]],
             'send', 'draft', 'update-draft' => $recipients + [
                 'subject' => [$draft ? 'nullable' : 'required', ...$short],
                 'body' => [$draft ? 'nullable' : 'required', ...$text],
             ] + ($operation === 'update-draft' ? $message : []),
-            'reply' => $message + ['comment' => ['required', ...$text]],
+            'reply' => $message + ['to' => ['required', 'array', 'list', 'size:1'], 'to.*' => $address, 'comment' => ['required', ...$text]],
             'forward' => $message + $recipients + ['comment' => ['nullable', ...$text]],
             'move' => $message + ['destination_id' => ['required', ...$id]],
             'add-attachment' => $message + [
@@ -100,6 +115,13 @@ class OutlookRequest extends FormRequest
             }
             $fields = $validator->validated();
             $operation = $this->route('operation');
+            if (in_array($operation, ['send', 'reply', 'forward'], true)) {
+                foreach (['body', 'comment', 'subject'] as $field) {
+                    if (str_contains($fields[$field] ?? '', '{{') || str_contains($fields[$field] ?? '', '}}')) {
+                        $validator->errors()->add($field, 'Resolve the remaining template fields before sending.');
+                    }
+                }
+            }
             if ($operation === 'update-event' && ! array_intersect(['subject', 'start', 'location'], array_keys($fields))) {
                 $validator->errors()->add('subject', 'Change at least one event field.');
             }

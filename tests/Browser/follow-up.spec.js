@@ -18,7 +18,11 @@ test('A rep can defer a deal, resume it, then record a refusal without making th
     await button(dialog, 'Postpone').click();
     await expect(follow).toContainText('Postponed · Feb 15, 2027');
     await expect(button(page, 'Simulated call')).toBeDisabled();
+    await button(page, 'Emails').click();
+    await button(page, 'Demo tools').click();
     await expect(button(page, 'Simulate email')).toBeDisabled();
+    await expect(button(page, 'Send email')).toHaveCount(0);
+    await button(page, 'Info').click();
     await expect(page.getByRole('link', { name: 'Revise quote' })).toHaveCount(0);
     await expect(page.locator('#open')).toContainText('Alex');
     await expect(button(page.locator('#open'), 'Reschedule')).toHaveCount(0);
@@ -57,7 +61,11 @@ test('Do not contact blocks sales actions, preserves inbound logging and require
     await expect(follow).toContainText('Outbound contact is blocked');
     await page.goto('/deals/3');
     await expect(follow).toContainText('Do not contact');
+    await button(page, 'Emails').click();
+    await button(page, 'Demo tools').click();
     await expect(button(page, 'Simulate email')).toBeDisabled();
+    await expect(button(page, 'Send email')).toHaveCount(0);
+    await button(page, 'Info').click();
     await button(page, 'Schedule').click();
     await expect(dialog.getByLabel('Activity type')).toBeDisabled();
     await expect(dialog.getByLabel('Activity type')).toHaveValue('task');
@@ -78,5 +86,7 @@ test('Do not contact blocks sales actions, preserves inbound logging and require
         .getByLabel('Documented permission')
         .fill('Customer requested follow-up during an inbound call today.');
     await button(dialog, 'Restore contact permission').click();
+    await button(page, 'Emails').click();
+    await button(page, 'Demo tools').click();
     await expect(button(page, 'Simulate email')).toBeEnabled();
 });
