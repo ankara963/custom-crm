@@ -26,20 +26,22 @@ class InvoicePdf
         $perPage = max(1, intdiv($tableY - 86, 23));
         $pages = array_chunk($invoice['dues'], $perPage) ?: [[]];
         $hasDeposit = ($invoice['dues'][0]['kind'] ?? null) === 'deposit';
+        $logo = $this->logo();
         $streams = [];
 
         foreach ($pages as $index => $rows) {
-            $page = "0.06 0.38 0.30 rg 40 749 532 3 re f\n";
-            $page .= $this->text(40, 712, 'Invoice '.$invoice['number'], 21, true);
-            $page .= $this->text(435, 713, 'Issued '.$invoice['issued_on'].' · USD');
+            $page = $logo ? "q 144 0 0 24 40 738 cm /Logo Do Q\n" : $this->text(40, 746, 'Leviosa Boost', 15, true);
+            $page .= $this->text(435, 746, 'Issued '.$invoice['issued_on'].' · USD');
+            $page .= "0.231 0.561 0.784 rg 40 726 532 1.5 re f\n";
+            $page .= $this->text(40, 699, 'Invoice '.$invoice['number'], 19, true);
             foreach ([[40, 'Customer', $customer], [274, 'Service', $service]] as [$x, $label, $lines]) {
-                $page .= $this->text($x, 683, $label, 9);
+                $page .= $this->text($x, 678, $label, 9);
                 foreach ($lines as $line => $value) {
-                    $page .= $this->text($x, 667 - $line * 14, $value, 10, true);
+                    $page .= $this->text($x, 663 - $line * 14, $value, 10, true);
                 }
             }
             $page .= $this->text(40, $summaryY, 'As of '.$asOf.' · '.$invoice['status']);
-            $page .= '0.92 0.97 0.95 rg 40 '.($summaryY - 61)." 532 50 re f\n";
+            $page .= '0.91 0.96 0.99 rg 40 '.($summaryY - 61)." 532 50 re f\n";
             foreach (['total', 'paid', 'balance', 'overdue'] as $i => $key) {
                 $x = 52 + 132 * $i;
                 $page .= $this->text($x, $summaryY - 28, ucfirst($key), 9);
@@ -49,7 +51,7 @@ class InvoicePdf
                 $page .= $this->text(40, $summaryY - 79, 'Payment splits need review. Verify the schedule before using this statement for collections.', 10, true);
             }
             $page .= $this->text(40, $tableY + 4, 'Payment schedule', 13, true);
-            $page .= '0.95 0.97 0.96 rg 40 '.($tableY - 30)." 532 22 re f\n";
+            $page .= '0.96 0.97 0.98 rg 40 '.($tableY - 30)." 532 22 re f\n";
             $columns = [47, 180, 282, 385, 480];
             foreach (['Payment', 'Due date', 'Scheduled', 'Paid', 'Remaining'] as $i => $label) {
                 $page .= $this->text($columns[$i], $tableY - 23, $label, 9, true);
@@ -61,13 +63,42 @@ class InvoicePdf
                 foreach (['amount_cents', 'paid_cents', 'balance_cents'] as $i => $key) {
                     $page .= $this->text($columns[$i + 2], $y, QuoteTerms::dollars($row[$key]), 9);
                 }
-                $page .= '0.85 0.90 0.88 rg 40 '.($y - 8)." 532 0.5 re f\n";
+                $page .= '0.86 0.90 0.93 rg 40 '.($y - 8)." 532 0.5 re f\n";
             }
             $page .= $this->text(40, 36, 'Leviosa Boost', 9, true);
             $streams[] = $page.$this->text(508, 36, 'Page '.($index + 1).' of '.count($pages), 9);
         }
 
-        return $this->document($streams);
+        return $this->document($streams, $logo);
+    }
+
+    /** Reuse the bundled indexed PNG's compressed pixels in PDF without an image library. */
+    private function logo(): ?string
+    {
+        $path = public_path('leviosa-boost.png');
+        $png = is_readable($path) ? file_get_contents($path) : '';
+        if (! $png || strlen($png) < 33 || substr($png, 24, 5) !== "\x08\x03\x00\x00\x00") {
+            return null;
+        }
+        ['width' => $width, 'height' => $height] = unpack('Nwidth/Nheight', $png, 16);
+        $palette = $pixels = '';
+        for ($offset = 33; $offset + 12 <= strlen($png); $offset += 12 + $length) {
+            $length = unpack('N', $png, $offset)[1];
+            $type = substr($png, $offset + 4, 4);
+            if ($type === 'PLTE') {
+                $palette = substr($png, $offset + 8, $length);
+            } elseif ($type === 'IDAT') {
+                $pixels .= substr($png, $offset + 8, $length);
+            }
+        }
+        if ($palette === '' || $pixels === '') {
+            return null;
+        }
+        $last = intdiv(strlen($palette), 3) - 1;
+
+        return "<< /Type /XObject /Subtype /Image /Width $width /Height $height /BitsPerComponent 8 "
+            ."/ColorSpace [/Indexed /DeviceRGB $last <".bin2hex($palette).'>] /Filter /FlateDecode '
+            ."/DecodeParms << /Predictor 15 /Columns $width >> /Length ".strlen($pixels)." >>\nstream\n".$pixels."\nendstream";
     }
 
     /** @return list<string> */
@@ -92,11 +123,11 @@ class InvoicePdf
         $value = mb_convert_encoding($value, 'Windows-1252', 'UTF-8');
         $value = addcslashes(preg_replace('/[\x00-\x1f\x7f]/', ' ', $value), '\\()');
 
-        return "BT 0.08 0.19 0.16 rg /$font $size Tf $x $y Td ($value) Tj ET\n";
+        return "BT 0.204 0.286 0.369 rg /$font $size Tf $x $y Td ($value) Tj ET\n";
     }
 
     /** @param list<string> $streams */
-    private function document(array $streams): string
+    private function document(array $streams, ?string $logo): string
     {
         $objects = [
             1 => '<< /Type /Catalog /Pages 2 0 R >>',
@@ -104,11 +135,16 @@ class InvoicePdf
             3 => '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
             4 => '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
         ];
+        $resources = '/Font << /F1 3 0 R /F2 4 0 R >>';
+        if ($logo) {
+            $objects[5] = $logo;
+            $resources .= ' /XObject << /Logo 5 0 R >>';
+        }
         $children = [];
         foreach ($streams as $stream) {
             $id = count($objects) + 1;
             $children[] = "$id 0 R";
-            $objects[] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents '.($id + 1).' 0 R >>';
+            $objects[] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << '.$resources.' >> /Contents '.($id + 1).' 0 R >>';
             $objects[] = '<< /Length '.strlen($stream)." >>\nstream\n".$stream.'endstream';
         }
         $objects[2] = '<< /Type /Pages /Count '.count($streams).' /Kids ['.implode(' ', $children).'] >>';

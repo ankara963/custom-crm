@@ -15,8 +15,8 @@ export default function Login() {
         <main className="grid min-h-dvh bg-white lg:grid-cols-2">
             <Head title="Sign in" />
             <section className="flex flex-col p-6 sm:p-10">
-                <header className="flex items-center justify-between">
-                    <Logo />
+                <header className="flex items-center justify-between gap-4">
+                    <Logo className="w-58 sm:w-66" />
                     <DemoTag />
                 </header>
                 <div className="mx-auto my-auto w-full max-w-[372px] py-14">
@@ -106,8 +106,8 @@ export default function Login() {
                     </div>
                 </div>
             </section>
-            <aside className="relative m-4 ml-0 hidden overflow-hidden rounded-2xl bg-[#e7f2ed] lg:block">
-                <div className="absolute top-[18%] left-[10%] text-[#114e3e]">
+            <aside className="relative m-4 ml-0 hidden overflow-hidden rounded-2xl bg-horizon lg:block">
+                <div className="absolute top-[18%] left-[10%] text-navy">
                     <div className="text-xs font-semibold tracking-[.16em] uppercase">Leviosa Boost CRM</div>
                     <p className="mt-6 text-[clamp(38px,4.2vw,72px)] leading-[1.06] font-semibold tracking-[-.058em]">
                         Every referral.

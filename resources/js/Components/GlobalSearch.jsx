@@ -191,7 +191,7 @@ export default function GlobalSearch() {
                                     role="option"
                                     id={'suggestion-' + i}
                                     aria-selected={i === active}
-                                    className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 aria-selected:bg-emerald-50"
+                                    className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 aria-selected:bg-brand-soft"
                                     onMouseDown={(e) => e.preventDefault()}
                                     onMouseMove={() => setActive(i)}
                                     onClick={() => go(item)}

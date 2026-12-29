@@ -42,7 +42,7 @@ export default function ReferralTable({ records, recent = false }) {
                         const service = lead.deal?.service ?? lead.service;
                         const broker = lead.broker?.name ?? (lead.source === 'direct' ? 'Direct' : 'Unknown');
                         return (
-                            <tr key={lead.id} className="group hover:bg-[#f8fbf9]">
+                            <tr key={lead.id} className="group hover:bg-brand-wash">
                                 <td className="py-2 pl-4 sm:pl-5">
                                     <div className="flex items-center gap-2.5">
                                         <Avatar name={lead.name} />

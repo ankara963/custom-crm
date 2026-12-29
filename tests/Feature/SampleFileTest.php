@@ -28,8 +28,10 @@ it('09.B authorizes current staff on every catalog, preview and download request
     $this->actingAs($this->alex)->getJson($path.$this->suffix)
         ->assertOk()->assertJsonCount(4, 'files')->assertJsonCount(5, 'templates')
         ->assertJsonCount(5, 'categories')->assertJsonPath('files.1.name', 'Social Security card placeholder');
-    $this->get($path.'/10/preview'.$this->suffix)->assertOk()->assertSee('Identification placeholder')
+    $preview = $this->get($path.'/10/preview'.$this->suffix)->assertOk()->assertSee('Identification placeholder')
+        ->assertSee('/leviosa-boost.png')
         ->assertSee('SAMPLE ONLY')->assertHeader('Cache-Control', 'no-store, private');
+    expect($preview->headers->get('Content-Security-Policy'))->toContain("default-src 'none'", "img-src 'self'");
     $this->get($path.'/11/download'.$this->suffix)->assertOk()->assertDownload('sample-11.txt')->assertSee('SAMPLE ONLY');
     $this->get('/contacts/1/files/10/preview'.$this->suffix)->assertNotFound();
     $this->actingAs($this->sam)->getJson($path.$this->suffix)->assertOk()->assertJsonCount(2, 'files')

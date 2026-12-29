@@ -416,7 +416,7 @@ function Activities({ lead, highlight, communicationEvents }) {
     const closed = lead.tasks.filter((t) => !open.includes(t));
     const notes = lead.interactions.filter((item) => item.kind === 'note');
     const logged = lead.interactions.filter((item) => item.kind !== 'note');
-    const cls = 'scroll-mt-20 px-5 py-4 wrap-anywhere target:bg-emerald-50';
+    const cls = 'scroll-mt-20 px-5 py-4 wrap-anywhere target:bg-brand-wash';
     return (
         <>
             {[
@@ -435,7 +435,7 @@ function Activities({ lead, highlight, communicationEvents }) {
                             className={
                                 cls +
                                 ' flex flex-wrap items-center justify-between gap-3 ' +
-                                (highlight === t.id ? 'bg-emerald-50' : '')
+                                (highlight === t.id ? 'bg-brand-wash' : '')
                             }
                         >
                             <div className="min-w-0 flex-1 basis-48">

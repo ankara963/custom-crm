@@ -339,7 +339,7 @@ export default function Edit({ deal, maxRows }) {
                             aria-live="polite"
                             className={
                                 'mt-1 flex flex-wrap justify-between gap-2 rounded-md px-3 py-2.5 text-[13px] font-medium tabular-nums ' +
-                                (invalid ? 'bg-canvas' : 'bg-emerald-50 text-brand')
+                                (invalid ? 'bg-canvas' : 'bg-brand-soft text-brand')
                             }
                         >
                             <span>Scheduled {money(scheduled)}</span>

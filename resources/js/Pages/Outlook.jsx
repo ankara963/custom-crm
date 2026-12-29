@@ -62,7 +62,7 @@ export default function Outlook({ recipient, outreach, reply, tab, timezone }) {
                     <div className="flex flex-wrap items-center gap-3">
                         <h1 className="page-title">Outlook</h1>
                         {state?.connected && (
-                            <span className="pill bg-emerald-50 text-brand">
+                            <span className="pill bg-brand-soft text-brand">
                                 <CheckCircle2 size={13} />
                                 Connected
                             </span>

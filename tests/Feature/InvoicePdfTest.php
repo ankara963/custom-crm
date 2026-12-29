@@ -36,7 +36,7 @@ it('08.C recomputes only customer-safe printable fields each time Eli downloads 
     preg_match('/startxref\n(\d+)\n/', $pdf, $match);
     expect(substr($pdf, (int) $match[1], 4))->toBe('xref');
     preg_match_all('/^(\d{10}) 00000 n /m', $pdf, $offsets);
-    expect($offsets[1])->toHaveCount(6);
+    expect($offsets[1])->toHaveCount(7);
     foreach ($offsets[1] as $id => $offset) {
         expect(substr($pdf, (int) $offset))->toStartWith(($id + 1).' 0 obj');
     }
@@ -49,6 +49,18 @@ it('escapes customer names, preserves accents and repeats headings on long sched
     $pdf = app(InvoicePdf::class)->render($invoice);
     expect($pdf)->toContain("Jos\xe9 \\(QA\\)\\\\Co", 'Page 1 of 3', 'Page 3 of 3');
     expect(substr_count($pdf, '(Payment schedule)'))->toBe(3);
+    expect(substr_count($pdf, '/Subtype /Image'))->toBe(1);
+    expect(substr_count($pdf, '/Logo Do'))->toBe(3);
+});
+
+it('keeps the invoice printable with a text heading if the brand asset is unavailable', function (): void {
+    $invoice = app(BillingView::class)->invoice(Invoice::findOrFail(2), true);
+    app()->usePublicPath(base_path('tests'));
+
+    $pdf = app(InvoicePdf::class)->render($invoice);
+
+    expect($pdf)->toContain('Leviosa Boost', 'Invoice SAMPLE-0002', 'Payment schedule')
+        ->not->toContain('/Logo Do');
 });
 
 it('records one file history entry per successful invoice download from either entry point', function (): void {

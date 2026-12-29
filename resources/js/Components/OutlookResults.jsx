@@ -190,7 +190,7 @@ function Correspondence({ item, view, choose, timezone }) {
     return (
         <button
             type="button"
-            className="flex w-full flex-col gap-1 border-l-3 border-l-transparent px-4 py-3 text-left hover:bg-canvas focus-visible:-outline-offset-4 aria-[current=true]:border-l-brand aria-[current=true]:bg-[#edf6f0]"
+            className="flex w-full flex-col gap-1 border-l-3 border-l-transparent px-4 py-3 text-left hover:bg-canvas focus-visible:-outline-offset-4 aria-[current=true]:border-l-brand aria-[current=true]:bg-brand-wash"
             aria-label={
                 (unread ? 'Unread · ' : '') +
                 direction +

@@ -204,7 +204,20 @@ test('Workspace keeps the core routes and authorized Outlook with secondary page
     const link = (scope, name) => scope.getByRole('link', { name, exact: true });
     const common = ['Leads', 'Deals', 'Calls', 'Invoices'];
     const admin = [...common, 'Reports', 'Outlook'];
+    async function expectLogo(scope, compact = false) {
+        const image = scope.getByRole('img', { name: 'Leviosa Boost CRM' });
+        await expect(image).toBeVisible();
+        await expect(image).toHaveAttribute('src', compact ? '/leviosa.svg' : '/leviosa-boost.png');
+        await expect.poll(() => image.evaluate((el) => el.naturalWidth)).toBeGreaterThan(0);
+    }
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto('/login');
+    await expectLogo(page);
+    await expect(page.getByText('Demo data', { exact: true })).toBeInViewport({ ratio: 1 });
+    await shot(page, 'login-narrow');
+    await page.setViewportSize({ width: 1440, height: 960 });
     await session.signIn('sam');
+    await expectLogo(page);
     async function checkSecondaryPages() {
         for (const [parent, shortcut, destination] of [
             ['Leads', 'Contacts', 'Contacts'],
@@ -224,12 +237,15 @@ test('Workspace keeps the core routes and authorized Outlook with secondary page
     await session.signIn('alex');
     await expect(workspace.getByRole('link')).toHaveText(admin);
     await page.getByRole('button', { name: 'Toggle sidebar' }).click();
+    await expectLogo(page, true);
+    await shot(page, 'compact-sidebar');
     await expect(workspace.getByRole('link')).toHaveCount(admin.length);
     for (const name of admin) await expect(link(workspace, name)).toBeVisible();
     await checkSecondaryPages();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: 'Open navigation' }).click();
     await expect(workspace.getByRole('link')).toHaveText(admin);
+    await expectLogo(page.getByRole('dialog'));
     await shot(page, 'qa-mobile-nav');
     await link(page.getByRole('dialog'), 'Leviosa Boost CRM Home').click();
     await expect(page.getByRole('region', { name: 'My work' })).toBeVisible();

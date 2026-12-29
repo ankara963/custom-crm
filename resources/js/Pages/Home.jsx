@@ -27,8 +27,8 @@ export default function Home({ hour, counts, recent, work, management }) {
         timeZone: 'UTC',
     });
     const queues = [
-        ['today', 'Today’s Calls', Phone, 'bg-emerald-50 text-brand'],
-        ['tasks', 'My Tasks', ListChecks, 'bg-blue-50 text-blue-700'],
+        ['today', 'Today’s Calls', Phone, 'bg-brand-soft text-brand'],
+        ['tasks', 'My Tasks', ListChecks, 'bg-slate-100 text-navy'],
         ['overdue', 'My Overdue', Clock3, 'bg-amber-50 text-amber-700'],
     ];
     const shortcuts = [
@@ -41,9 +41,9 @@ export default function Home({ hour, counts, recent, work, management }) {
     return (
         <>
             <Head title="Home" />
-            <div className="relative flex h-40 flex-col justify-center overflow-hidden rounded-xl bg-[#e7f2ed] px-5 pb-10 sm:px-8 sm:pb-0">
+            <div className="relative flex h-40 flex-col justify-center overflow-hidden rounded-xl bg-horizon px-5 pb-10 sm:px-8 sm:pb-0">
                 <div className="absolute inset-0 valley bg-size-[auto_53%] bg-right-bottom bg-no-repeat sm:bg-size-[auto_77%] xl:bg-size-[auto_100%]" />
-                <div className="relative text-[#164c3e]">
+                <div className="relative text-navy">
                     <p className="mb-2 text-[13px] font-medium">{date}</p>
                     <h1 className="text-[clamp(22px,2.35vw,36px)] leading-tight font-semibold tracking-[-.045em]">
                         Good {hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}, {auth.user.name}

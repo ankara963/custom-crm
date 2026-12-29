@@ -257,7 +257,7 @@ function MessageReader({ id, onBack, onAction, autoReply, wide, view, patch, ref
                             onClick={() => patch({ details: !show })}
                             className={
                                 'btn ml-auto px-2 ' +
-                                (show ? 'border-brand/20 bg-emerald-50 text-brand' : 'btn-ghost')
+                                (show ? 'border-brand/20 bg-brand-wash text-brand' : 'btn-ghost')
                             }
                         >
                             <PanelRight size={15} />
@@ -578,7 +578,7 @@ export default function OutlookMail({ recipient, outreach, reply, mailbox }) {
             {notice && (
                 <div
                     role="status"
-                    className="flex items-center justify-between gap-2 border-b bg-emerald-50 px-4 py-1 text-brand"
+                    className="flex items-center justify-between gap-2 border-b bg-brand-wash px-4 py-1 text-brand"
                 >
                     <span>{notice}</span>
                     <button
@@ -604,7 +604,7 @@ export default function OutlookMail({ recipient, outreach, reply, mailbox }) {
                             className={
                                 'btn px-2.5 ' +
                                 (view.folder === id
-                                    ? 'border-transparent bg-[#e6f3ee] text-brand'
+                                    ? 'border-transparent bg-brand-soft text-brand'
                                     : 'btn-ghost')
                             }
                             aria-pressed={view.folder === id}

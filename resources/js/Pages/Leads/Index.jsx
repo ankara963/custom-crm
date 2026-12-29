@@ -340,7 +340,7 @@ export default function Index({
                                             <th
                                                 key={key}
                                                 scope="col"
-                                                className="h-10 px-3 first:pl-4 font-medium first:sticky first:left-0 first:bg-[#fafbfa]"
+                                                className="h-10 px-3 first:pl-4 font-medium first:sticky first:left-0 first:bg-slate-50"
                                                 aria-sort={
                                                     sort === sortable[key]
                                                         ? direction === 'asc'
@@ -372,7 +372,7 @@ export default function Index({
                                                 Linked records
                                             </th>
                                         )}
-                                        <th scope="col" className="sticky right-0 bg-[#fafbfa]">
+                                        <th scope="col" className="sticky right-0 bg-slate-50">
                                             <span className="sr-only">Open</span>
                                         </th>
                                     </tr>
@@ -381,7 +381,7 @@ export default function Index({
                                     {leads.map((lead) => (
                                         <tr
                                             key={lead.id}
-                                            className="group cursor-pointer bg-white hover:bg-[#f5fcf9] focus-within:bg-[#f5fcf9]"
+                                            className="group cursor-pointer bg-white hover:bg-brand-wash focus-within:bg-brand-wash"
                                             onClick={(event) => {
                                                 if (
                                                     !event.target.closest('a') &&

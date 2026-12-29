@@ -65,7 +65,7 @@ function Value({ report, metric, row, className = '' }) {
             href={'/reports?' + query}
             className={
                 className +
-                ' inline-block font-semibold text-brand decoration-[#8cb4a6] underline-offset-4 hover:underline focus-visible:underline'
+                ' inline-block font-semibold text-brand decoration-skyline underline-offset-4 hover:underline focus-visible:underline'
             }
             aria-label={column.label + ' · ' + (row?.name ?? 'All groups') + ' · ' + text}
         >
@@ -94,7 +94,7 @@ export function ReportTable({ report, compact = false }) {
                     <tr>
                         <th
                             scope="col"
-                            className="sticky left-0 z-[1] w-[22%] min-w-28 bg-[#fafbfa] sm:min-w-32 px-4 py-3 font-medium sm:px-5"
+                            className="sticky left-0 z-[1] w-[22%] min-w-28 bg-slate-50 sm:min-w-32 px-4 py-3 font-medium sm:px-5"
                         >
                             {compact ? 'Broker' : report.grouping}
                         </th>
@@ -138,11 +138,11 @@ export function ReportTable({ report, compact = false }) {
                     )}
                 </tbody>
                 {!compact && (
-                    <tfoot className="bg-[#edf6f1] font-semibold">
+                    <tfoot className="bg-brand-wash font-semibold">
                         <tr>
                             <th
                                 scope="row"
-                                className="sticky left-0 bg-[#edf6f1] px-4 py-4 text-left sm:px-5"
+                                className="sticky left-0 bg-brand-wash px-4 py-4 text-left sm:px-5"
                             >
                                 Grand total
                             </th>

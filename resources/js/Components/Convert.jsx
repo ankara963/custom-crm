@@ -183,7 +183,7 @@ function ConversionForm({ lead, contacts, review, tasks, recent, onClose }) {
                         {contacts.map((item, i) => (
                             <div
                                 key={item.id}
-                                className="mb-2 flex items-start gap-1 rounded-lg border p-2.5 has-checked:border-brand has-checked:bg-emerald-50"
+                                className="mb-2 flex items-start gap-1 rounded-lg border p-2.5 has-checked:border-brand has-checked:bg-brand-wash"
                             >
                                 <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2">
                                     <input
@@ -237,7 +237,7 @@ function ConversionForm({ lead, contacts, review, tasks, recent, onClose }) {
                                 </a>
                             </div>
                         ))}
-                        <label className="flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 has-checked:border-brand has-checked:bg-emerald-50">
+                        <label className="flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 has-checked:border-brand has-checked:bg-brand-wash">
                             <input
                                 name="contact"
                                 data-focus={!contacts.length ? true : undefined}

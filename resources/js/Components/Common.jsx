@@ -2,17 +2,15 @@ import { Link, usePage } from '@inertiajs/react';
 import { ArrowLeft, FlaskConical, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 
-export function Logo({ compact }) {
+export function Logo({ compact = false, className = 'w-47' }) {
     return (
-        <div className="flex items-center gap-2.5" aria-label="Leviosa Boost CRM">
-            <img src="/leviosa.svg" width="34" height="34" alt="" />
-            {!compact && (
-                <div>
-                    <div className="text-xl font-bold leading-5 tracking-[-.045em]">Leviosa</div>
-                    <div className="mt-1 text-[9px] font-bold tracking-[.19em] text-brand">BOOST CRM</div>
-                </div>
-            )}
-        </div>
+        <img
+            src={compact ? '/leviosa.svg' : '/leviosa-boost.png'}
+            width={compact ? 40 : 918}
+            height={compact ? 40 : 153}
+            className={compact ? 'size-10' : 'h-auto min-w-0 mix-blend-multiply ' + className}
+            alt="Leviosa Boost CRM"
+        />
     );
 }
 
@@ -26,8 +24,8 @@ export function DemoTag() {
 }
 
 export function Avatar({ name, large = false }) {
-    const colors = ['#e0e8fb', '#fae4dc', '#d8ede5', '#ebe5fb', '#faecca', '#d9edf2'];
-    const shades = ['#3c5999', '#954c30', '#16634f', '#64489b', '#815b17', '#286474'];
+    const colors = ['#e0e8fb', '#fae4dc', '#dbeefb', '#ebe5fb', '#faecca', '#e6eaed'];
+    const shades = ['#3c5999', '#954c30', '#206797', '#64489b', '#815b17', '#34495e'];
     const index = (name.charCodeAt(0) + name.length) % colors.length;
     return (
         <span
@@ -47,7 +45,7 @@ export function Avatar({ name, large = false }) {
 
 export function Stage({ lead }) {
     const colors = {
-        'New lead': 'bg-[#e8f2ff] text-[#245ea6]',
+        'New lead': 'bg-brand-soft text-brand',
         Pending: 'bg-amber-50 text-amber-800',
         Closed: 'bg-violet-50 text-violet-800',
         Completed: 'bg-emerald-50 text-emerald-800',

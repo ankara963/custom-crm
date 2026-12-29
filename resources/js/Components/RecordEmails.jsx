@@ -110,7 +110,7 @@ function EmailRow({ event, record, open, onToggle }) {
                 <span
                     className={
                         'hidden size-8 shrink-0 items-center justify-center rounded-full sm:flex ' +
-                        (incoming ? 'bg-emerald-50 text-brand' : 'bg-blue-50 text-blue-800')
+                        (incoming ? 'bg-brand-soft text-brand' : 'bg-slate-100 text-navy')
                     }
                 >
                     <Arrow size={16} aria-hidden />
@@ -130,7 +130,7 @@ function EmailRow({ event, record, open, onToggle }) {
                             className={
                                 'pill ' +
                                 (live
-                                    ? 'bg-blue-50 text-blue-900'
+                                    ? 'bg-brand-wash text-navy'
                                     : Origin === 'Simulated'
                                       ? 'bg-amber-50 text-amber-900'
                                       : '')

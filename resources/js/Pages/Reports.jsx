@@ -285,7 +285,7 @@ function Details({ report }) {
                                         key={text}
                                         className={
                                             'px-4 py-3 font-medium ' +
-                                            (i === 0 ? 'sticky left-0 min-w-32 bg-[#fafbfa]' : '')
+                                            (i === 0 ? 'sticky left-0 min-w-32 bg-slate-50' : '')
                                         }
                                     >
                                         {text}

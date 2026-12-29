@@ -57,7 +57,7 @@ function Receipts({ receipts, dues }) {
             {[...receipts].reverse().map((row) => (
                 <article
                     id={'receipt-' + row.id}
-                    className="scroll-mt-20 space-y-1.5 px-5 py-4 target:bg-emerald-50"
+                    className="scroll-mt-20 space-y-1.5 px-5 py-4 target:bg-brand-wash"
                     key={row.id}
                 >
                     <div className="flex flex-wrap justify-between gap-2 font-medium">
@@ -141,7 +141,7 @@ export default function Show({ invoice, billing, signature, job }) {
                     <Receipts receipts={invoice.receipts} dues={invoice.dues} />
                 </div>
                 <aside className="panel min-w-0 divide-y overflow-hidden">
-                    <div className="flex items-start gap-3 bg-emerald-50/60 p-5 text-brand">
+                    <div className="flex items-start gap-3 bg-brand-wash p-5 text-brand">
                         {invoice.next_due ? (
                             <>
                                 <CalendarDays size={19} />

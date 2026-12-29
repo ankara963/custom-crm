@@ -1,6 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
- <rect width="40" height="40" rx="11" fill="#10604c"/>
- <path d="M10 10h7v13l-7 7z" fill="#fff"/>
- <path d="M12.5 30l7-7H32l-7 7z" fill="#b7edaf"/>
- <path d="M20 19l10-10h-7l-3 3z" fill="#fff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" role="img" aria-label="Leviosa Boost">
+    <path fill="#5c6d7e" d="M0 25 10 15 20 25 10 35Z"/>
+    <path fill="#5cace2" d="M20 25 30 15 40 25 30 35Z"/>
+    <path fill="#3b8fc8" d="M10 15 20 5 30 15 20 25Z"/>
 </svg>

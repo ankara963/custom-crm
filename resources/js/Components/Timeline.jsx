@@ -260,7 +260,7 @@ export default function Timeline({ events, records, customer, blocked = false })
                                         <h3 className="font-semibold wrap-anywhere">
                                             {!['call', 'email'].includes(event.type) &&
                                                 event.changes?.Origin && (
-                                                    <span className="pill mr-1 bg-emerald-50 text-brand">
+                                                    <span className="pill mr-1 bg-brand-soft text-brand">
                                                         {event.changes.Origin}
                                                     </span>
                                                 )}

@@ -144,6 +144,7 @@ it('keeps customer previews free from staff details and protects finished or par
     $this->post($this->endpoint, $this->draft)->assertRedirect();
     $draft = $this->deal->quotes()->sole();
     $this->get('/quotes/'.$draft->id.'/preview')->assertOk()->assertSee('Rae Lin')->assertSee('$1,000.00')
+        ->assertSee('/leviosa-boost.png')
         ->assertSee('Apr 22, 2027')->assertDontSee('Internal cost check')->assertDontSee('Chaim Herman')
         ->assertDontSee('private_notes')->assertDontSee('Mark quote given');
     $this->get('/quotes')->assertInertia(fn (Assert $p) => $p->has('quotes', 4)->missing('quotes.0.private_notes'));

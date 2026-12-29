@@ -157,7 +157,7 @@ export default function OutlookCalendar({ timezone }) {
                 </button>
             </form>
             {notice && (
-                <p role="status" className="border-b bg-emerald-50 px-5 py-3 text-brand">
+                <p role="status" className="border-b bg-brand-wash px-5 py-3 text-brand">
                     {notice}
                 </p>
             )}

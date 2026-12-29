@@ -158,7 +158,7 @@ function Board({ deals, totals }) {
                         data-stage={stage}
                         className={
                             'min-h-36 min-w-0 rounded-xl border pb-2 ' +
-                            (over === stage ? 'border-brand bg-emerald-50' : 'bg-[#edf1ef]')
+                            (over === stage ? 'border-brand bg-brand-soft' : 'bg-[#edf2f7]')
                         }
                         onDragOver={(e) => {
                             if (active.current?.actions.includes(stage)) {
@@ -173,7 +173,7 @@ function Board({ deals, totals }) {
                     >
                         <StageTotal stage={stage} total={total} />
                         {total.count === 0 && (
-                            <p className="mx-2 rounded-lg border border-dashed border-[#cad4d0] py-6 text-center text-xs text-muted">
+                            <p className="mx-2 rounded-lg border border-dashed border-control py-6 text-center text-xs text-muted">
                                 No deals
                             </p>
                         )}

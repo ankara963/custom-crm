@@ -155,7 +155,7 @@ class SampleFileController extends Controller
             'back' => $item->deal_id ? '/deals/'.$item->deal_id : '/contacts/'.$contact->id,
             'download' => route('files.download', ['contact' => $contact, 'file' => $file, 'generation' => $request->query('generation')], false),
         ], 200, self::PRIVATE_HEADERS + [
-            'Content-Security-Policy' => "default-src 'none'; style-src 'nonce-{$nonce}'; script-src 'nonce-{$nonce}'; frame-ancestors 'none'; base-uri 'none'",
+            'Content-Security-Policy' => "default-src 'none'; img-src 'self'; style-src 'nonce-{$nonce}'; script-src 'nonce-{$nonce}'; frame-ancestors 'none'; base-uri 'none'",
         ]);
     }
 

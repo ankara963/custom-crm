@@ -10,7 +10,7 @@ import ModuleToolbar from '@/Components/ModuleToolbar';
 const labels = {
     overdue: 'bg-red-50 text-red-800',
     today: 'bg-amber-50 text-amber-900',
-    future: 'bg-[#e4f3ee] text-brand',
+    future: 'bg-brand-soft text-brand',
 };
 
 export default function Activities({ rows, filters, views, total, lastPage, periods, activeCall }) {

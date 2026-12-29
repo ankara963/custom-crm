@@ -7,7 +7,7 @@ const pages = import.meta.glob('./Pages/**/*.jsx');
 
 createInertiaApp({
     title: (title) => (title ? `${title} · Leviosa Boost CRM` : 'Leviosa Boost CRM'),
-    progress: { color: '#10604c', showSpinner: false },
+    progress: { color: '#3b8fc8', showSpinner: false },
     async resolve(name) {
         const { default: page } = await pages[`./Pages/${name}.jsx`]();
         if (!['Login', 'Error'].includes(name)) page.layout = (screen) => <Layout>{screen}</Layout>;
