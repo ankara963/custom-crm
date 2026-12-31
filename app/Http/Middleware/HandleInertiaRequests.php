@@ -7,6 +7,7 @@ use App\Models\DemoState;
 use App\Models\Service;
 use App\Models\User;
 use App\Support\BusinessClock;
+use App\Support\LeadIntake;
 use App\Support\LiveCalls;
 use App\Support\RecordReturn;
 use Illuminate\Http\Request;
@@ -34,6 +35,7 @@ class HandleInertiaRequests extends Middleware
             'now' => $now->format('Y-m-d\TH:i'),
             'callOutcomes' => config('leviosa.call_outcomes'),
             'today' => $now->toDateString(),
+            'leadUploadLimits' => LeadIntake::uploadLimits(),
             'timezone' => $now->timezoneName,
             'generation' => fn () => DemoState::firstOrFail()->generation,
             'staff' => fn () => User::whereNotNull('demo_account')->orderBy('name')->get(['id', 'name', 'active']),

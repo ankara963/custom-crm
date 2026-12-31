@@ -4,6 +4,7 @@ use App\Http\Controllers\CatalogController;
 use App\Http\Controllers\DemoResetController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\LeadController;
+use App\Http\Controllers\LeadIntakeController;
 use App\Http\Controllers\LeadListController;
 use App\Http\Controllers\LiveCallController;
 use App\Http\Controllers\PersonalViewController;
@@ -13,6 +14,7 @@ use App\Http\Controllers\SessionController;
 use App\Http\Controllers\WorkspaceController;
 use App\Http\Middleware\ActiveStaff;
 use App\Http\Middleware\CurrentGeneration;
+use App\Support\LeadIntake;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 
@@ -43,6 +45,10 @@ Route::middleware(['auth', ActiveStaff::class])->group(function (): void {
     Route::get('/leads', [LeadListController::class, 'index'])->name('leads.index');
     Route::get('/leads/matches', [LeadController::class, 'matches'])->name('leads.matches');
     Route::get('/leads/{lead}', [WorkspaceController::class, 'lead'])->whereNumber('lead')->name('leads.show');
+    Route::middleware('can:admin')->prefix('leads/{lead}/intake')->whereNumber('lead')->group(function (): void {
+        Route::get('/', [LeadIntakeController::class, 'show'])->name('leads.intake.show');
+        Route::get('/{document}', [LeadIntakeController::class, 'download'])->whereIn('document', LeadIntake::DOCUMENTS)->name('leads.intake.download');
+    });
     Route::get('/contacts/{contact}', [WorkspaceController::class, 'contact'])->name('contacts.show');
     Route::get('/brokers', [WorkspaceController::class, 'brokers'])->name('brokers.index');
     Route::get('/brokers/{broker}', [WorkspaceController::class, 'broker'])->name('brokers.show');

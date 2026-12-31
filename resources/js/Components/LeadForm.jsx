@@ -2,6 +2,7 @@ import { useForm, usePage } from '@inertiajs/react';
 import { ArrowUpRight, Check, ChevronDown, ChevronUp, LoaderCircle, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import DirectoryNotice from '@/Components/DirectoryNotice';
+import LeadIntakeFields, { emptyIntake, uploadErrors } from '@/Components/LeadIntakeFields';
 
 const sources = { broker: 'Broker referral', direct: 'Direct', unknown: 'Unknown' };
 const active = (item) => item.active;
@@ -157,11 +158,13 @@ function PossibleMatches({ form, lead, matches }) {
 
 export default function LeadForm({ lead, full, contact, onClose }) {
     const [sequence, setSequence] = useState(0);
+    const [includeIntake, setIncludeIntake] = useState(!lead && !!full);
     return (
         <LeadDialog
             key={sequence}
             lead={lead}
-            full={full}
+            full={includeIntake}
+            setFull={setIncludeIntake}
             contact={sequence ? null : contact}
             saved={sequence > 0}
             onClose={onClose}
@@ -170,7 +173,7 @@ export default function LeadForm({ lead, full, contact, onClose }) {
     );
 }
 
-function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
+function LeadDialog({ lead, full, setFull, contact, saved, onClose, onNew }) {
     const { props, url } = usePage();
     const { staff, brokers, services, auth, generation } = props;
     const [expanded, setExpanded] = useState(!!lead || full);
@@ -184,6 +187,7 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
         name: lead?.name ?? contact?.name ?? '',
         email: lead?.email ?? contact?.email ?? '',
         phone: lead?.phone ?? contact?.phone ?? '',
+        ...(!lead && { intake: emptyIntake(), id_document: null, proof_of_address: null }),
         service_id: lead?.service_id ?? '',
         source: lead?.source ?? '',
         broker_id: lead?.broker_id ?? '',
@@ -211,8 +215,10 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
     const stale = errors.version || errors.generation || errors.request_key;
     const referral = !lead && data.source === 'broker';
     const activeBrokers = brokers.filter(active);
+    const sizeErrors = full ? uploadErrors(data, props.leadUploadLimits) : {};
     const saveDisabled =
         processing ||
+        Object.keys(sizeErrors).length > 0 ||
         (contact?.from_mail && (matches.pending || !!matches.result?.error)) ||
         !!stale ||
         (referral && !activeBrokers.length) ||
@@ -239,8 +245,41 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
             onClose();
     }
 
+    function toggleIntake() {
+        if (full) {
+            const hasPrivateData =
+                data.id_document ||
+                data.proof_of_address ||
+                Object.values(data.intake).some((value) =>
+                    typeof value === 'string' ? value : value.username || value.password,
+                );
+            if (
+                hasPrivateData &&
+                !window.confirm('Switch to quick create and discard private details, logins and files?')
+            )
+                return;
+            form.reset('intake', 'id_document', 'proof_of_address');
+            form.clearErrors(
+                'intake',
+                'id_document',
+                'proof_of_address',
+                'attachments',
+                ...Object.keys(errors).filter((key) => key.startsWith('intake.')),
+            );
+        } else {
+            setExpanded(true);
+        }
+        form.clearErrors('email', 'phone');
+        setFull(!full);
+    }
+
     function change(event) {
         const { name, value } = event.target;
+        if (name.startsWith('intake.')) {
+            form.clearErrors(name, 'intake', 'save');
+            form.setData(name, value);
+            return;
+        }
         const reset = {};
         if (name === 'next_action_type') {
             reset.next_action_date = '';
@@ -261,11 +300,22 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
     function submit(event, again = false) {
         event.preventDefault();
         if (saveDisabled) return;
-        form.transform((values) => ({ ...values, save_and_new: again }));
+        form.transform(({ intake, id_document, proof_of_address, ...values }) => ({
+            ...values,
+            ...(full && { intake, id_document, proof_of_address }),
+            save_and_new: again,
+        }));
         form.submit(lead ? 'patch' : 'post', lead ? `/leads/${lead.id}` : '/leads', {
             preserveScroll: again || !!lead,
             preserveState: true,
             onSuccess: () => (again ? onNew() : onClose(true)),
+            onHttpException: (response) => {
+                if (full && response.status === 413) {
+                    form.setError('attachments', 'The server rejected the upload size. Choose smaller files.');
+                    dialog.current?.querySelector('#intake-limits')?.scrollIntoView({ block: 'center' });
+                    return false;
+                }
+            },
             onNetworkError: () => {
                 form.setError('save', 'Connection lost. Try saving again when you’re back online.');
                 dialog.current?.querySelector('.dialog-body')?.scrollTo(0, 0);
@@ -301,9 +351,10 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
                 <Tag
                     id={'intake-' + name}
                     name={name}
-                    value={data[name]}
+                    value={name.split('.').reduce((value, key) => value[key], data)}
                     onChange={change}
                     className="field"
+                    autoComplete={name.startsWith('intake.') ? 'off' : undefined}
                     aria-invalid={!!errors[name]}
                     aria-describedby={errors[name] ? 'error-' + name : undefined}
                     placeholder={items ? undefined : placeholder}
@@ -337,15 +388,29 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
         ? 'Edit lead'
         : contact
           ? 'New inquiry for ' + contact.name
-          : expanded
+          : full
             ? 'Create lead'
             : 'Quick create lead';
+    const phone = field('phone', lead ? 'Phone' : full ? 'Mobile *' : 'Mobile', {
+        type: 'tel',
+        maxLength: 40,
+        required: full,
+        autoComplete: 'off',
+        placeholder: '(202) 555-0100',
+    });
+    const email = field('email', full ? 'Email *' : 'Email', {
+        type: 'email',
+        maxLength: 254,
+        required: full,
+        autoComplete: 'off',
+        placeholder: 'name@example.test',
+    });
     return (
         <dialog
             ref={dialog}
             aria-labelledby="intake-title"
             className="dialog max-w-[calc(100vw-1.5rem)]"
-            style={{ width: expanded ? '42rem' : '35rem' }}
+            style={{ width: full || expanded ? '42rem' : '35rem' }}
             onCancel={(event) => {
                 event.preventDefault();
                 close();
@@ -382,24 +447,31 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
                     })}
                     <div>
                         <div className="grid gap-3 sm:grid-cols-2">
-                            {field('email', 'Email', {
-                                type: 'email',
-                                maxLength: 254,
-                                autoComplete: 'off',
-                                placeholder: 'name@example.test',
-                            })}
-                            {field('phone', 'Phone', {
-                                type: 'tel',
-                                maxLength: 40,
-                                autoComplete: 'off',
-                                placeholder: '(202) 555-0100',
-                            })}
+                            {lead ? email : phone}
+                            {lead ? phone : email}
                         </div>
-                        <p className="mt-1.5 text-xs text-muted">
-                            Enter an email or phone number. Use fictional details only.
-                        </p>
+                        {!full && (
+                            <p className="mt-1.5 text-xs text-muted">
+                                Enter an email or phone number. Use fictional details only.
+                            </p>
+                        )}
                     </div>
                     <PossibleMatches form={form} lead={lead} matches={matches} />
+                    {!lead && (
+                        <button
+                            type="button"
+                            aria-expanded={full}
+                            className="inline-flex items-center gap-1.5 text-left text-sm font-medium text-brand hover:underline"
+                            disabled={processing}
+                            onClick={toggleIntake}
+                        >
+                            {full ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                            {full
+                                ? 'Switch to quick create'
+                                : 'Full lead form · Add identity details, logins and files'}
+                        </button>
+                    )}
+                    {full && <LeadIntakeFields field={field} form={form} sizeErrors={sizeErrors} />}
                     {lead ? (
                         <div className="grid grid-cols-2 gap-3 rounded-lg bg-canvas p-3 text-sm">
                             <div>
@@ -473,7 +545,7 @@ function LeadDialog({ lead, full, contact, saved, onClose, onNew }) {
                             onClick={() => setExpanded(!expanded)}
                         >
                             {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                            {expanded ? 'Hide additional details' : 'Full form · Add a note or next action'}
+                            {expanded ? 'Hide note and next action' : 'Add a note or next action'}
                         </button>
                     )}
                     {expanded && (

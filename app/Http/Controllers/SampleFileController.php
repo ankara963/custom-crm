@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Requests\ClientDocumentRequest;
 use App\Http\Requests\SampleFileRequest;
 use App\Models\ClientDocument;
 use App\Models\ClientFileEvent;
@@ -12,6 +11,7 @@ use App\Models\DemoState;
 use App\Models\SampleFile;
 use App\Support\ActionReceipt;
 use App\Support\BusinessClock;
+use App\Support\DocumentUpload;
 use App\Support\SampleCatalog;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -69,7 +69,7 @@ class SampleFileController extends Controller
 
         return response()->json([
             'files' => $documents->concat($files), 'jobs' => $jobs, 'templates' => $templates, 'categories' => SampleCatalog::categories($actor),
-            'max_kb' => ClientDocumentRequest::uploadLimitKb(),
+            'max_kb' => DocumentUpload::limits()['fileKb'],
             'history' => ClientFileEvent::recent($actor, $contact, $job, $files, $documents),
         ], 200, self::PRIVATE_HEADERS);
     }

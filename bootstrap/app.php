@@ -15,9 +15,11 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->web(append: [HandleInertiaRequests::class]);
+        $middleware->trimStrings(except: ['intake.*.password']);
         $middleware->redirectUsersTo('/');
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->dontFlash(['intake', 'id_document', 'proof_of_address']);
         $exceptions->respond(function (Response $response): Response {
             $status = $response->getStatusCode();
             if (in_array($status, [403, 404, 419, 500, 503], true)

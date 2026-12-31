@@ -19,6 +19,7 @@ import {
 import { Avatar, Back, Dialog, FormErrors, Stage, pretty } from '@/Components/Common';
 import { useLeadForm } from '@/Components/Layout';
 import ReferralTable from '@/Components/ReferralTable';
+import PrivateIntake from '@/Components/PrivateIntake';
 
 import { BillingActions, InvoiceStrip } from '@/Components/BillingActions';
 import SampleFiles from '@/Components/SampleFiles';
@@ -315,14 +316,23 @@ function Field({ label, children }) {
 function LeadInfo({ lead, onAssign }) {
     const {
         url,
-        props: { timezone },
+        props: { timezone, generation, hasPrivateIntake },
     } = usePage();
     const back = '?return_to=' + encodeURIComponent(url);
     return (
         <div className="grid items-start gap-5 xl:grid-cols-[1.6fr_1fr]">
             <div className="space-y-5">
                 <section className="panel">
-                    <h2 className="border-b px-5 py-4 text-base font-semibold">Inquiry details</h2>
+                    <header className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-4">
+                        <h2 className="text-base font-semibold">Inquiry details</h2>
+                        {hasPrivateIntake && (
+                            <PrivateIntake
+                                key={generation + '/' + lead.id}
+                                lead={lead}
+                                generation={generation}
+                            />
+                        )}
+                    </header>
                     <dl className="grid gap-6 p-5 sm:grid-cols-2">
                         <Field label={lead.contact_id ? 'Original inquiry email' : 'Email'}>
                             {lead.email}

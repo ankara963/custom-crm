@@ -24,6 +24,7 @@ use App\Support\SalesOutreach;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -139,6 +140,7 @@ class WorkspaceController extends Controller
         }
 
         return Inertia::render('Leads/Show', [
+            'hasPrivateIntake' => Gate::allows('admin') && $lead->getRawOriginal('private_intake') !== null,
             'deal' => $deal?->makeHidden('lead'),
             'providerEvents' => fn () => $this->providerEvents($lead),
             'quotes' => $lead->deal ? $this->versions(Quote::where('deal_id', $lead->deal->id)) : [],

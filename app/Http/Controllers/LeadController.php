@@ -13,6 +13,7 @@ use App\Support\ActivityWriter;
 use App\Support\BusinessClock;
 use App\Support\ContactKeys;
 use App\Support\History;
+use App\Support\LeadIntake;
 use App\Support\LeadMatches;
 use App\Support\LocalTime;
 use App\Support\NextAction;
@@ -46,13 +47,19 @@ class LeadController extends Controller
 
     public function store(LeadRequest $request): RedirectResponse
     {
-        $fields = $request->safe()->except(['request_key', 'save_and_new']);
+        $fields = $request->safe()->except(['request_key', 'save_and_new', 'intake', ...LeadIntake::DOCUMENTS]);
+        $intake = null;
+        if ($request->has('intake')) {
+            $intake = new LeadIntake($request->validated('intake'), array_filter($request->safe()->only(LeadIntake::DOCUMENTS)));
+            $fields['intake'] = $intake->fingerprint();
+        }
         ksort($fields);
         $hash = hash('sha256', json_encode($fields, JSON_THROW_ON_ERROR));
         $key = strtolower($request->validated('request_key'));
         $actor = $request->user();
 
-        $lead = $this->persist(function () use ($actor, $fields, $hash, $key): Lead {
+        $generation = $request->input('generation');
+        $lead = $this->persist(function () use ($actor, $fields, $hash, $key, $intake, $generation): Lead {
             $existing = Lead::query()->where('creator_id', $actor->id)->where('request_key', $key)->first();
             if ($existing) {
                 if ($existing->request_hash !== $hash) {
@@ -85,6 +92,7 @@ class LeadController extends Controller
                 'stage' => 'New lead',
                 'request_key' => $key,
                 'request_hash' => $hash,
+                'private_intake' => $intake?->store($generation),
             ]);
 
             $call = ($fields['next_action_type'] ?? 'task') === 'call';

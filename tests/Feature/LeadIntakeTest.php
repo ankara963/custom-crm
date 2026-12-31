@@ -8,7 +8,9 @@ use App\Models\Service;
 use App\Models\User;
 use App\Support\ActivityQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
@@ -29,6 +31,17 @@ function intakeFixture(): array
         'next_action' => 'Call Drew',
         'next_action_date' => '2027-01-18',
     ];
+}
+
+function fullIntakeFixture(array $details = []): array
+{
+    return intakeFixture() + ['intake' => [
+        'ssn' => '000-12-3456',
+        'dob' => '1992-02-29',
+        'address' => '42 Fictional Court, Example, NY 10001',
+        'mothers_maiden_name' => 'Sampleton',
+        ...$details,
+    ]];
 }
 
 beforeEach(function () {
@@ -149,6 +162,212 @@ describe('lead intake', function () {
         $this->post('/leads', [...$input, 'source' => 'direct'])->assertSessionHasErrors('service_id');
         $this->post('/leads', [...$input, 'source' => 'direct', 'service_id' => null])->assertSessionHasErrors('owner_id');
         $this->assertDatabaseCount('leads', 24);
+    });
+});
+
+describe('private lead intake', function () {
+    it('protects the full intake and only sends the details on an explicit administrator request', function (): void {
+        $input = fullIntakeFixture([
+            'other' => 'Private intake comment',
+            'experian' => ['username' => 'report@example.test', 'password' => '  Sample password  '],
+            'equifax' => ['username' => 'sample-eq', 'password' => 'Test-only-2'],
+            'transunion' => ['username' => 'sample-tu', 'password' => 'Test-only-3'],
+        ]);
+
+        $this->post('/leads', $input)->assertSessionHasNoErrors();
+
+        $lead = Lead::where('request_key', $input['request_key'])->sole();
+        $path = "/leads/{$lead->id}";
+        $private = ['000-12-3456', '000123456', '1992-02-29', '42 Fictional Court', 'Sampleton', 'Private intake comment', 'report@example.test', 'Sample password'];
+        $history = $lead->events->toJson();
+        foreach ($private as $value) {
+            expect($lead->getRawOriginal('private_intake'))->not->toContain($value);
+            expect($history)->not->toContain($value);
+        }
+        $this->get($path)->assertOk()->assertDontSee($private)->assertInertia(fn ($page) => $page
+            ->where('hasPrivateIntake', false)->missing('lead.private_intake'));
+        $this->actingAs(User::findOrFail(1))->get($path)->assertOk()->assertDontSee($private)->assertInertia(fn ($page) => $page
+            ->where('hasPrivateIntake', true)->missing('lead.private_intake'));
+        $this->getJson($path.'/intake?generation='.$input['generation'])->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertExactJson([...$input['intake'], 'ssn' => '000123456', 'attachments' => []]);
+    });
+
+    it('accepts an unformatted SSN and skips empty logins and attachments', function (): void {
+        $input = fullIntakeFixture(['ssn' => '000123456', 'equifax' => ['username' => '', 'password' => '']]);
+        $this->post('/leads', $input)->assertSessionHasNoErrors();
+        $lead = Lead::where('request_key', $input['request_key'])->sole();
+
+        $this->actingAs(User::findOrFail(1))->getJson("/leads/{$lead->id}/intake?generation=".$input['generation'])
+            ->assertOk()->assertJsonPath('ssn', '000123456')->assertJsonPath('attachments', [])
+            ->assertJsonMissingPaths(['equifax', 'experian', 'transunion']);
+    });
+
+    it('preserves private details on ordinary edits and rejects a retry with a changed password', function (): void {
+        $input = fullIntakeFixture(['equifax' => ['username' => 'demo-eq', 'password' => 'fictional']]);
+        $this->post('/leads', $input)->assertSessionHasNoErrors();
+        $lead = Lead::where('request_key', $input['request_key'])->sole();
+        $input['intake']['equifax']['password'] = 'another value';
+
+        $this->post('/leads', $input)->assertSessionHasErrors('request_key')->assertSessionMissingInput('intake');
+        $this->patch("/leads/{$lead->id}", [
+            'generation' => $input['generation'], 'version' => $lead->version, 'name' => $lead->name,
+            'phone' => $lead->phone, 'email' => $lead->email, 'note' => 'Phone confirmed',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('leads', ['id' => $lead->id, 'note' => 'Phone confirmed']);
+        $this->actingAs(User::findOrFail(1))->getJson("/leads/{$lead->id}/intake?generation=".$input['generation'])
+            ->assertOk()->assertJsonPath('equifax.password', 'fictional');
+    });
+
+    it('returns 422 for missing email and identity fields even with a valid mobile number', function (): void {
+        $input = fullIntakeFixture(['ssn' => '', 'dob' => '', 'address' => '', 'mothers_maiden_name' => '']);
+
+        $this->postJson('/leads', [...$input, 'email' => null])->assertUnprocessable()
+            ->assertJsonValidationErrors(['email' => 'Enter an email address.', 'intake.ssn', 'intake.dob', 'intake.address', 'intake.mothers_maiden_name']);
+        $this->assertDatabaseMissing('leads', ['request_key' => $input['request_key']]);
+    });
+
+    it('rejects invalid private details without flashing them to the session', function (): void {
+        $input = fullIntakeFixture([
+            'ssn' => '000-123-456', 'dob' => '2027-01-15',
+            'experian' => ['username' => 'sample-user'], 'transunion' => ['password' => 'sample-password'],
+        ]);
+
+        $this->post('/leads', [...$input, 'phone' => null])->assertSessionHasErrors([
+            'phone' => 'Enter a mobile number.',
+            'intake.ssn' => 'Enter a nine-digit SSN, with or without hyphens.',
+            'intake.dob' => 'Enter a date of birth before today.',
+            'intake.experian.password' => 'Enter the password for this login.',
+            'intake.transunion.username' => 'Enter the username for this login.',
+        ])->assertSessionMissingInput('intake');
+        $this->assertDatabaseMissing('leads', ['request_key' => $input['request_key']]);
+    });
+
+    it('returns 422 for injected attachment paths and excessively long identity and login fields', function (): void {
+        $input = fullIntakeFixture([
+            'attachments' => ['id_document' => 'another-lead.pdf'],
+            'address' => str_repeat('a', 501), 'mothers_maiden_name' => str_repeat('a', 151), 'other' => str_repeat('a', 4001),
+            'equifax' => ['username' => str_repeat('a', 255), 'password' => str_repeat('a', 256)],
+        ]);
+
+        $this->postJson('/leads', $input)->assertUnprocessable()->assertJsonValidationErrors([
+            'intake', 'intake.address', 'intake.mothers_maiden_name', 'intake.other', 'intake.equifax.username', 'intake.equifax.password',
+        ]);
+        $this->assertDatabaseMissing('leads', ['request_key' => $input['request_key']]);
+    });
+
+    it('encrypts both documents once, detects changed retries and downloads the right file for each slot', function (): void {
+        $disk = Storage::fake('client-documents');
+        $pdf = "%PDF-1.4\nFictional address\n%%EOF\n";
+        $input = fullIntakeFixture() + [
+            'id_document' => UploadedFile::fake()->image('sample-id.png'),
+            'proof_of_address' => UploadedFile::fake()->createWithContent('bill.pdf', $pdf),
+        ];
+
+        $this->post('/leads', $input)->assertSessionHasNoErrors();
+        $lead = Lead::where('request_key', $input['request_key'])->sole();
+        $this->post('/leads', [...$input, 'proof_of_address' => UploadedFile::fake()->createWithContent('bill.pdf', $pdf)])
+            ->assertRedirectToRoute('leads.show', $lead);
+        $changed = UploadedFile::fake()->createWithContent('bill.pdf', str_replace('address', 'billing', $pdf));
+        $this->post('/leads', [...$input, 'proof_of_address' => $changed])->assertSessionHasErrors('request_key')
+            ->assertSessionMissingInput('intake');
+
+        expect($disk->allFiles())->toHaveCount(2);
+        foreach ($disk->allFiles() as $key) {
+            expect($disk->get($key))->not->toContain('Fictional address')->not->toContain("\x89PNG");
+        }
+        $url = "/leads/{$lead->id}/intake";
+        $query = '?generation='.$input['generation'];
+        $this->actingAs(User::findOrFail(1))->getJson($url.$query)->assertOk()
+            ->assertJsonPath('attachments', ['id_document', 'proof_of_address'])->assertDontSee(['sample-id.png', 'bill.pdf']);
+        $this->get($url.'/id_document'.$query)->assertOk()->assertDownload()->assertHeader('Content-Type', 'image/png')
+            ->assertHeader('Cache-Control', 'no-store, private')->assertContent($input['id_document']->getContent());
+        $this->get($url.'/proof_of_address'.$query)->assertOk()->assertDownload('proof-of-address.pdf')->assertContent($pdf);
+    });
+
+    it('denies employee, guest and stale access to private details and files', function (): void {
+        $disk = Storage::fake('client-documents');
+        $input = fullIntakeFixture() + ['id_document' => UploadedFile::fake()->image('sample.jpg')];
+        $this->post('/leads', $input)->assertSessionHasNoErrors();
+        $lead = Lead::where('request_key', $input['request_key'])->sole();
+        $url = "/leads/{$lead->id}/intake";
+        $query = '?generation='.$input['generation'];
+
+        foreach ([$url, $url.'/id_document'] as $endpoint) {
+            $this->actingAs(User::findOrFail(2))->getJson($endpoint.$query)->assertForbidden();
+            auth()->logout();
+            $this->getJson($endpoint.$query)->assertUnauthorized();
+            $this->actingAs(User::findOrFail(1))->getJson($endpoint.'?generation='.Str::uuid())->assertNotFound();
+        }
+        $this->getJson('/leads/1/intake'.$query)->assertNotFound();
+        $this->getJson($url.'/proof_of_address'.$query)->assertNotFound();
+        $this->getJson($url.'/unknown'.$query)->assertNotFound();
+        $disk->put($disk->allFiles()[0], 'corrupted document');
+        $this->getJson($url.'/id_document'.$query)->assertNotFound()->assertDontSee('corrupted document');
+    });
+
+    it('rejects disguised, oversized and out-of-context uploads before creating a lead', function (): void {
+        $disk = Storage::fake('client-documents');
+        $input = fullIntakeFixture();
+        config(['leviosa.document_max_kb' => 1]);
+
+        $this->postJson('/leads', $input + [
+            'id_document' => UploadedFile::fake()->createWithContent('scan.png', "%PDF-1.4\n%%EOF"),
+            'proof_of_address' => UploadedFile::fake()->image('address.jpg')->size(2),
+        ])->assertUnprocessable()->assertJsonValidationErrors(['id_document', 'proof_of_address']);
+        $this->postJson('/leads', intakeFixture() + ['id_document' => UploadedFile::fake()->image('id.png')])
+            ->assertUnprocessable()->assertJsonValidationErrors('id_document');
+        $this->patchJson('/leads/4', $input + ['version' => 1, 'id_document' => UploadedFile::fake()->image('id.png')])
+            ->assertUnprocessable()->assertJsonValidationErrors(['intake', 'id_document']);
+        $this->assertDatabaseCount('leads', 24);
+        expect($disk->allFiles())->toBeEmpty();
+    });
+
+    it('enforces the upload limits shown on the lead form across both documents', function (): void {
+        $disk = Storage::fake('client-documents');
+        $limits = $this->get('/leads')->assertOk()->inertiaProps('leadUploadLimits');
+        expect($limits['fileKb'])->toBeGreaterThan(0)->toBeLessThanOrEqual($limits['totalKb']);
+        $size = intdiv($limits['totalKb'], 2) + 1;
+        $bytes = str_pad("%PDF-1.4\n", $size * 1024 - 5, 'x').'%%EOF';
+        $input = fullIntakeFixture() + [
+            'id_document' => UploadedFile::fake()->createWithContent('id.pdf', $bytes),
+            'proof_of_address' => UploadedFile::fake()->createWithContent('bill.pdf', $bytes),
+        ];
+
+        $this->postJson('/leads', $input)->assertUnprocessable()
+            ->assertJsonValidationErrors($size > $limits['fileKb'] ? ['id_document', 'proof_of_address'] : ['attachments']);
+        $this->assertDatabaseMissing('leads', ['request_key' => $input['request_key']]);
+        expect($disk->allFiles())->toBeEmpty();
+    });
+
+    it('leaves no private files or lead behind if scheduling fails', function (): void {
+        $disk = Storage::fake('client-documents');
+        $input = [...fullIntakeFixture(), 'id_document' => UploadedFile::fake()->image('sample.jpg'),
+            'next_action_type' => 'call', 'next_action_date' => null, 'assignee_id' => 2, 'due_at' => '2027-01-15T10:00'];
+
+        $this->post('/leads', $input)->assertSessionHasErrors('due_at')->assertSessionMissingInput('intake');
+        $this->assertDatabaseMissing('leads', ['request_key' => $input['request_key']]);
+        expect($disk->allFiles())->toBeEmpty();
+    });
+
+    it('cleans up only the intake documents when resetting the demo', function (): void {
+        $disk = Storage::fake('client-documents');
+        $disk->put('unrelated', 'keep');
+        $input = fullIntakeFixture() + ['proof_of_address' => UploadedFile::fake()->image('proof.png')];
+        $this->post('/leads', $input)->assertSessionHasNoErrors();
+        $lead = Lead::where('request_key', $input['request_key'])->sole();
+        $url = "/leads/{$lead->id}/intake";
+        $query = '?generation='.$input['generation'];
+        expect($disk->allFiles())->toHaveCount(2);
+
+        $this->actingAs(User::findOrFail(1))->post('/setup/reset', ['generation' => $input['generation'], 'confirmation' => 'RESET'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseMissing('leads', ['request_key' => $input['request_key']]);
+        expect($disk->allFiles())->toBe(['unrelated']);
+        $this->getJson($url.$query)->assertNotFound();
+        $this->getJson($url.'/proof_of_address'.$query)->assertNotFound();
     });
 });
 

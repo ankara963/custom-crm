@@ -108,7 +108,11 @@ final class DemoDataset
             if (! $state) {
                 throw new RuntimeException('Demo marker missing. No data was reset.');
             }
+            $generation = $state->generation;
             $state->update(['generation' => Str::uuid()->toString()]);
+            if (Str::isUuid($generation)) {
+                DB::afterCommit(fn () => Storage::disk('client-documents')->deleteDirectory(LeadIntake::directory($generation)));
+            }
             if (Schema::hasTable('client_documents')) {
                 $keys = ClientDocument::pluck('storage_key')->all();
                 ClientFileEvent::query()->delete();

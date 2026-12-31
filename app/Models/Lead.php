@@ -11,18 +11,25 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
-#[Fillable(['key', 'name', 'email', 'phone', 'normalized_phone', 'normalized_email', 'walkthrough_key', 'contact_id', 'service_id', 'source', 'broker_id', 'creator_id', 'owner_id', 'stage', 'converted_at', 'entered_at', 'next_action', 'next_action_date', 'parked_at', 'park_reason', 'version', 'note', 'request_key', 'request_hash'])]
+#[Fillable(['key', 'name', 'email', 'phone', 'normalized_phone', 'normalized_email', 'walkthrough_key', 'contact_id', 'service_id', 'source', 'broker_id', 'creator_id', 'owner_id', 'stage', 'converted_at', 'entered_at', 'next_action', 'next_action_date', 'parked_at', 'park_reason', 'version', 'note', 'request_key', 'request_hash', 'private_intake'])]
 class Lead extends Model
 {
     use DemoRecord, HasFactory, NormalizesContact;
 
-    protected $hidden = ['request_key', 'request_hash'];
+    protected $hidden = ['request_key', 'request_hash', 'private_intake'];
 
     protected $attributes = ['stage' => 'New lead', 'version' => 1];
 
     protected function casts(): array
     {
-        return ['converted_at' => 'datetime', 'entered_at' => 'datetime', 'parked_at' => 'datetime', 'next_action_date' => 'date:Y-m-d', 'version' => 'integer'];
+        return [
+            'converted_at' => 'datetime',
+            'entered_at' => 'datetime',
+            'parked_at' => 'datetime',
+            'next_action_date' => 'date:Y-m-d',
+            'version' => 'integer',
+            'private_intake' => 'encrypted:array',
+        ];
     }
 
     public function owner(): BelongsTo
